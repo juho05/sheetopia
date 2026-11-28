@@ -178,6 +178,37 @@ class SetlistsRepository {
     _updatedSetlistIds.add((changed: {id}, needsUpload: true));
   }
 
+  Future<Setlist> copySetlist(String id, {required String name}) async {
+    return _db.transaction(() async {
+      final source = await getSetlist(id);
+      final setlist = await _db.managers.setlistsTable.createReturning(
+        (o) => o(
+          id: _db.newId(),
+          name: name,
+          updatedAt: Value(DateTime.now().toUtc()),
+        ),
+      );
+      if (source != null) {
+        final query = _db.select(_db.setlistEntriesTable)
+          ..where((t) => t.setlist.equals(id))
+          ..orderBy([(t) => OrderingTerm.asc(t.position)]);
+        final entries = await query.get();
+        await _db.managers.setlistEntriesTable.bulkCreate(
+          (o) => entries.map(
+            (e) => o(setlist: setlist.id, score: e.score, position: e.position),
+          ),
+        );
+      }
+      _updatedSetlistIds.add((changed: {setlist.id}, needsUpload: true));
+      return Setlist(
+        id: setlist.id,
+        name: setlist.name,
+        updatedAt: setlist.updatedAt.toUtc(),
+        entryCount: source?.entryCount ?? 0,
+      );
+    });
+  }
+
   Future<void> deleteSetlist(String id) => deleteSetlists({id});
 
   Future<void> deleteSetlists(Set<String> ids) async {
