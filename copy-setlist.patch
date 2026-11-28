@@ -1,0 +1,122 @@
+--- a/lib/data/repositories/setlists/setlists_repository.dart
++++ b/lib/data/repositories/setlists/setlists_repository.dart
+@@ -178,6 +178,37 @@
+     _updatedSetlistIds.add((changed: {id}, needsUpload: true));
+   }
+ 
++  Future<Setlist> copySetlist(String id, {required String name}) async {
++    return _db.transaction(() async {
++      final source = await getSetlist(id);
++      final setlist = await _db.managers.setlistsTable.createReturning(
++        (o) => o(
++          id: _db.newId(),
++          name: name,
++          updatedAt: Value(DateTime.now().toUtc()),
++        ),
++      );
++      if (source != null) {
++        final query = _db.select(_db.setlistEntriesTable)
++          ..where((t) => t.setlist.equals(id))
++          ..orderBy([(t) => OrderingTerm.asc(t.position)]);
++        final entries = await query.get();
++        await _db.managers.setlistEntriesTable.bulkCreate(
++          (o) => entries.map(
++            (e) => o(setlist: setlist.id, score: e.score, position: e.position),
++          ),
++        );
++      }
++      _updatedSetlistIds.add((changed: {setlist.id}, needsUpload: true));
++      return Setlist(
++        id: setlist.id,
++        name: setlist.name,
++        updatedAt: setlist.updatedAt.toUtc(),
++        entryCount: source?.entryCount ?? 0,
++      );
++    });
++  }
++
+   Future<void> deleteSetlist(String id) => deleteSetlists({id});
+ 
+   Future<void> deleteSetlists(Set<String> ids) async {
+--- a/lib/ui/setlists/setlists_view.dart
++++ b/lib/ui/setlists/setlists_view.dart
+@@ -97,6 +97,17 @@
+     await _viewModel.rename(setlist.id, name);
+   }
+ 
++  Future<void> _copy(Setlist setlist) async {
++    final name = await SetlistNameDialog.show(
++      context,
++      title: "Copy setlist",
++      confirmLabel: "Copy",
++      initialName: _viewModel.suggestedCopyName(setlist.id),
++    );
++    if (name == null) return;
++    await _viewModel.copy(setlist.id, name);
++  }
++
+   Future<void> _delete(Setlist setlist) async {
+     final confirmed = await ConfirmationDialog.showCancel(
+       context,
+@@ -250,6 +261,7 @@
+               ? _selectRangeTo
+               : null,
+           onRename: () => _rename(setlist),
++          onCopy: () => _copy(setlist),
+           onDelete: () => _delete(setlist),
+         );
+       },
+@@ -265,6 +277,7 @@
+   final void Function(Setlist setlist)? onSelectionStart;
+   final void Function(Setlist setlist)? onRangeSelect;
+   final void Function() onRename;
++  final void Function() onCopy;
+   final void Function() onDelete;
+ 
+   const _SetlistTile({
+@@ -273,6 +286,7 @@
+     required this.selected,
+     required this.onToggle,
+     required this.onRename,
++    required this.onCopy,
+     required this.onDelete,
+     this.onSelectionStart,
+     this.onRangeSelect,
+@@ -312,6 +326,11 @@
+                   onSelected: (_) => onRename(),
+                 ),
+                 ContextMenuOption(
++                  icon: Icons.copy,
++                  title: "Copy",
++                  onSelected: (_) => onCopy(),
++                ),
++                ContextMenuOption(
+                   icon: Icons.delete,
+                   title: "Delete",
+                   onSelected: (_) => onDelete(),
+--- a/lib/ui/setlists/setlists_viewmodel.dart
++++ b/lib/ui/setlists/setlists_viewmodel.dart
+@@ -56,6 +56,23 @@
+ 
+   Future<void> rename(String id, String name) => _repo.renameSetlist(id, name);
+ 
++  String suggestedCopyName(String id) {
++    final current = _setlists.firstWhere(
++      (s) => s.id == id,
++      orElse: () => throw StateError("Setlist $id not loaded"),
++    );
++    final base = "${current.name} copy";
++    if (!_setlists.any((s) => s.name == base)) return base;
++    var i = 2;
++    while (_setlists.any((s) => s.name == "$base ($i)")) {
++      i++;
++    }
++    return "$base ($i)";
++  }
++
++  Future<void> copy(String id, String name) =>
++      _repo.copySetlist(id, name: name);
++
+   Future<void> delete(String id) => _repo.deleteSetlist(id);
+ 
+   @override
