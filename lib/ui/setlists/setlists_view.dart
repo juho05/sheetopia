@@ -97,15 +97,15 @@ class _SetlistsViewState extends State<SetlistsView> {
     await _viewModel.rename(setlist.id, name);
   }
 
-  Future<void> _copy(Setlist setlist) async {
+  Future<void> _duplicate(Setlist setlist) async {
     final name = await SetlistNameDialog.show(
       context,
-      title: "Copy setlist",
-      confirmLabel: "Copy",
-      initialName: _viewModel.suggestedCopyName(setlist.id),
+      title: "Duplicate setlist",
+      confirmLabel: "Duplicate",
+      initialName: "${setlist.name} (copy)",
     );
     if (name == null) return;
-    await _viewModel.copy(setlist.id, name);
+    await _viewModel.duplicate(setlist.id, name);
   }
 
   Future<void> _delete(Setlist setlist) async {
@@ -261,7 +261,7 @@ class _SetlistsViewState extends State<SetlistsView> {
               ? _selectRangeTo
               : null,
           onRename: () => _rename(setlist),
-          onCopy: () => _copy(setlist),
+          onDuplicate: () => _duplicate(setlist),
           onDelete: () => _delete(setlist),
         );
       },
@@ -277,7 +277,7 @@ class _SetlistTile extends StatelessWidget {
   final void Function(Setlist setlist)? onSelectionStart;
   final void Function(Setlist setlist)? onRangeSelect;
   final void Function() onRename;
-  final void Function() onCopy;
+  final void Function() onDuplicate;
   final void Function() onDelete;
 
   const _SetlistTile({
@@ -286,7 +286,7 @@ class _SetlistTile extends StatelessWidget {
     required this.selected,
     required this.onToggle,
     required this.onRename,
-    required this.onCopy,
+    required this.onDuplicate,
     required this.onDelete,
     this.onSelectionStart,
     this.onRangeSelect,
@@ -326,9 +326,9 @@ class _SetlistTile extends StatelessWidget {
                   onSelected: (_) => onRename(),
                 ),
                 ContextMenuOption(
-                  icon: Icons.copy,
-                  title: "Copy",
-                  onSelected: (_) => onCopy(),
+                  icon: Icons.content_copy,
+                  title: "Duplicate",
+                  onSelected: (_) => onDuplicate(),
                 ),
                 ContextMenuOption(
                   icon: Icons.delete,

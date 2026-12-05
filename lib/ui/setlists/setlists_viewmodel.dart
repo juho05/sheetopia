@@ -56,22 +56,8 @@ class SetlistsViewModel extends ChangeNotifier {
 
   Future<void> rename(String id, String name) => _repo.renameSetlist(id, name);
 
-  String suggestedCopyName(String id) {
-    final current = _setlists.firstWhere(
-      (s) => s.id == id,
-      orElse: () => throw StateError("Setlist $id not loaded"),
-    );
-    final base = "${current.name} copy";
-    if (!_setlists.any((s) => s.name == base)) return base;
-    var i = 2;
-    while (_setlists.any((s) => s.name == "$base ($i)")) {
-      i++;
-    }
-    return "$base ($i)";
-  }
-
-  Future<void> copy(String id, String name) =>
-      _repo.copySetlist(id, name: name);
+  Future<void> duplicate(String id, String name) =>
+      _repo.duplicateSetlist(id, name: name);
 
   Future<void> delete(String id) => _repo.deleteSetlist(id);
 
