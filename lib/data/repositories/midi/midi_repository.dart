@@ -27,6 +27,7 @@ typedef MidiActionListener = void Function(MidiAction action);
 class MidiRepository with WidgetsBindingObserver {
   static const _rememberedDevicesKey = "midi.remembered_devices";
   static const _connectTimeout = Duration(seconds: 20);
+  static const _disconnectTimeout = Duration(seconds: 20);
   static const _reconnectBackoff = Duration(seconds: 5);
   static const _devicePollInterval = Duration(seconds: 20);
 
@@ -587,13 +588,26 @@ class MidiRepository with WidgetsBindingObserver {
     }
   }
 
-  Future<void> disconnectDevice(MidiDevice device) async {
+  Future<bool> disconnectDevice(MidiDevice device) async {
     final key = MidiDeviceKey.fromDevice(device);
     Log.debug("Disconnecting MIDI device $key on user request");
     _unregisterDevice(device);
     await forgetDevice(key);
+    final disconnected = _devices.stream.firstWhere(
+      (devices) => !devices.any((d) => d.id == device.id && d.connected),
+    );
     _midi.disconnectDevice(device);
-    await _refreshDevices();
+    try {
+      await disconnected.timeout(_disconnectTimeout);
+      Log.debug("Disconnected MIDI device $key");
+      return true;
+    } on TimeoutException {
+      Log.warn("Timed out disconnecting MIDI device $key");
+      Toast.show("Could not disconnect from ${device.name}");
+      return false;
+    } finally {
+      await _refreshDevices();
+    }
   }
 
   // Only clears transient runtime state; mappings survive for reconnect.

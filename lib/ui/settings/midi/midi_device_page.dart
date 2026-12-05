@@ -65,19 +65,28 @@ class MidiDevicePage extends StatelessWidget {
                     Row(
                       children: [
                         OutlinedButton(
-                          onPressed: () async {
-                            final confirmation =
-                                await ConfirmationDialog.showCancel(
-                                  context,
-                                  message:
-                                      "This will remove the MIDI mapping and stop this device from reconnecting automatically.",
-                                );
-                            if (confirmation != true) return;
-                            await viewModel.disconnect();
-                            if (!context.mounted) return;
-                            context.pop();
-                          },
-                          child: const Text("Disconnect"),
+                          onPressed: viewModel.disconnecting
+                              ? null
+                              : () async {
+                                  final confirmation =
+                                      await ConfirmationDialog.showCancel(
+                                        context,
+                                        message:
+                                            "This will remove the MIDI mapping and stop this device from reconnecting automatically.",
+                                      );
+                                  if (confirmation != true) return;
+                                  final disconnected = await viewModel
+                                      .disconnect();
+                                  if (!disconnected || !context.mounted) {
+                                    return;
+                                  }
+                                  context.pop();
+                                },
+                          child: Text(
+                            viewModel.disconnecting
+                                ? "Disconnecting\u2026"
+                                : "Disconnect",
+                          ),
                         ),
                       ],
                     ),

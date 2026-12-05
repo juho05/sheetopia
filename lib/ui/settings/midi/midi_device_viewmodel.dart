@@ -30,6 +30,9 @@ class MidiDeviceViewModel extends ChangeNotifier {
       ? _repo.getMidiMappings(_device!).prevPage?.toString()
       : null;
 
+  bool _disconnecting = false;
+  bool get disconnecting => _disconnecting;
+
   bool _disposed = false;
 
   StreamSubscription? _devicesSub;
@@ -88,13 +91,23 @@ class MidiDeviceViewModel extends ChangeNotifier {
   }
 
   void _load(String id, List<MidiDevice> devices) {
-    _device = devices.where((d) => d.id == id).firstOrNull;
+    final device = devices.where((d) => d.id == id).firstOrNull;
+    // Keeps the page filled until it closes after a successful disconnect.
+    if (device == null && _disconnecting) return;
+    _device = device;
     notifyListeners();
   }
 
-  Future<void> disconnect() async {
-    if (_device == null) return;
-    await _repo.disconnectDevice(_device!);
+  Future<bool> disconnect() async {
+    if (_device == null || _disconnecting) return false;
+    _disconnecting = true;
+    notifyListeners();
+    try {
+      return await _repo.disconnectDevice(_device!);
+    } finally {
+      _disconnecting = false;
+      if (!_disposed) notifyListeners();
+    }
   }
 
   @override
