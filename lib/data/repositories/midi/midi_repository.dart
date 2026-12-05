@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_midi_command/flutter_midi_command.dart';
 import 'package:rxdart/rxdart.dart';
@@ -26,6 +27,7 @@ typedef MidiActionListener = void Function(MidiAction action);
 class MidiRepository with WidgetsBindingObserver {
   static const _rememberedDevicesKey = "midi.remembered_devices";
   static const _connectTimeout = Duration(seconds: 20);
+  static const _disconnectTimeout = Duration(seconds: 20);
   static const _reconnectBackoff = Duration(seconds: 5);
   static const _devicePollInterval = Duration(seconds: 20);
 
@@ -46,6 +48,8 @@ class MidiRepository with WidgetsBindingObserver {
   );
 
   ValueStream<List<MidiDevice>> get devices => _devices.stream;
+
+  List<_DeviceState> _deviceStates = const [];
 
   final BehaviorSubject<Set<MidiDeviceKey>> _rememberedKeys =
       BehaviorSubject.seeded(const {});
@@ -472,11 +476,17 @@ class MidiRepository with WidgetsBindingObserver {
   Future<void> _refreshDevices() async {
     final devices = await _midi.devices ?? [];
     if (_devices.isClosed) return;
-    if (!_sameDevices(_devices.value, devices)) {
+    final states = devices.map(_deviceState).toList();
+    if (!const ListEquality<_DeviceState>().equals(_deviceStates, states)) {
       Log.debug("MIDI devices changed: ${_describeDevices(devices)}");
-      _devices.add(devices);
+      _publishDevices(devices, states);
     }
     _onDevicesChanged();
+  }
+
+  void _publishDevices(List<MidiDevice> devices, [List<_DeviceState>? states]) {
+    _deviceStates = states ?? devices.map(_deviceState).toList();
+    _devices.add(devices);
   }
 
   void _onDevicesChanged() {
@@ -493,20 +503,6 @@ class MidiRepository with WidgetsBindingObserver {
           return "${MidiDeviceKey.fromDevice(d)} [$state$battery]";
         })
         .join(", ");
-  }
-
-  bool _sameDevices(List<MidiDevice> a, List<MidiDevice> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i].id != b[i].id ||
-          a[i].name != b[i].name ||
-          a[i].type != b[i].type ||
-          a[i].connected != b[i].connected ||
-          a[i].batteryLevel != b[i].batteryLevel) {
-        return false;
-      }
-    }
-    return true;
   }
 
   Future<void> _onBluetoothStateChanged(BluetoothState state) async {
@@ -574,7 +570,7 @@ class MidiRepository with WidgetsBindingObserver {
     for (final d in devices) {
       if (device.id == d.id) d.connected = false;
     }
-    _devices.add(devices);
+    _publishDevices(devices);
     Toast.show("${device.name} disconnected");
     _onDevicesChanged();
   }
@@ -592,13 +588,26 @@ class MidiRepository with WidgetsBindingObserver {
     }
   }
 
-  Future<void> disconnectDevice(MidiDevice device) async {
+  Future<bool> disconnectDevice(MidiDevice device) async {
     final key = MidiDeviceKey.fromDevice(device);
     Log.debug("Disconnecting MIDI device $key on user request");
     _unregisterDevice(device);
     await forgetDevice(key);
+    final disconnected = _devices.stream.firstWhere(
+      (devices) => !devices.any((d) => d.id == device.id && d.connected),
+    );
     _midi.disconnectDevice(device);
-    await _refreshDevices();
+    try {
+      await disconnected.timeout(_disconnectTimeout);
+      Log.debug("Disconnected MIDI device $key");
+      return true;
+    } on TimeoutException {
+      Log.warn("Timed out disconnecting MIDI device $key");
+      Toast.show("Could not disconnect from ${device.name}");
+      return false;
+    } finally {
+      await _refreshDevices();
+    }
   }
 
   // Only clears transient runtime state; mappings survive for reconnect.
@@ -619,3 +628,19 @@ class MidiRepository with WidgetsBindingObserver {
     _bluetoothState.close();
   }
 }
+
+typedef _DeviceState = ({
+  String id,
+  String name,
+  String type,
+  bool connected,
+  int? batteryLevel,
+});
+
+_DeviceState _deviceState(MidiDevice d) => (
+  id: d.id,
+  name: d.name,
+  type: d.type,
+  connected: d.connected,
+  batteryLevel: d.batteryLevel,
+);
