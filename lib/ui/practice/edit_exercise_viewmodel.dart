@@ -192,9 +192,13 @@ class EditExerciseViewModel extends ChangeNotifier
     if (scoreIds.isEmpty) return;
     _scoresLoading = true;
     notifyListeners();
-    final linked = await _scoresRepo.getScoresById(scoreIds);
-    await _linkScores(linked);
-    _scoresLoading = false;
+    try {
+      final linked = await _scoresRepo.getScoresById(scoreIds);
+      await _linkScores(linked);
+    } finally {
+      _scoresLoading = false;
+      notifyListeners();
+    }
   }
 
   Future<void> _linkScores(Iterable<Score> scores) async {
