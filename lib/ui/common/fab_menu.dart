@@ -8,6 +8,7 @@
 
 import 'dart:math' as math;
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FabMenuItem {
@@ -32,7 +33,7 @@ class FabMenu extends StatefulWidget {
     super.key,
     required this.items,
     this.icon,
-    this.closeIcon = const Icon(Icons.close),
+    this.closeIcon = const Icon(Symbols.close),
     this.tooltip,
     this.backgroundColor,
     this.foregroundColor,
@@ -44,7 +45,7 @@ class FabMenu extends StatefulWidget {
     required this.items,
     this.label,
     this.icon,
-    this.closeIcon = const Icon(Icons.close),
+    this.closeIcon = const Icon(Symbols.close),
     this.tooltip,
     this.backgroundColor,
     this.foregroundColor,
@@ -131,7 +132,7 @@ class _FabMenuState extends State<FabMenu> with SingleTickerProviderStateMixin {
   Widget _icon([FabMenuItem? item]) {
     if (widget.icon != null) return widget.icon!;
     if (item?.icon != null) return Icon(item!.icon);
-    return const Icon(Icons.add);
+    return const Icon(Symbols.add);
   }
 
   Widget _buildSingle() {

@@ -9,6 +9,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ContextMenuOption {
@@ -31,7 +32,7 @@ class MenuButton extends StatelessWidget {
 
   const MenuButton({
     super.key,
-    this.icon = const Icon(Icons.more_vert),
+    this.icon = const Icon(Symbols.more_vert, opticalSize: 20),
     required this.options,
     this.padding = const EdgeInsets.all(8),
     this.tooltip,

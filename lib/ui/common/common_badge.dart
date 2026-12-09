@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'optional_tooltip.dart';
@@ -69,7 +70,7 @@ class CommonBadge extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.all(2),
                     child: Icon(
-                      Icons.close,
+                      Symbols.close,
                       size: iconSize,
                       color: foregroundColor,
                     ),

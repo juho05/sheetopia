@@ -8,6 +8,7 @@
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -239,7 +240,7 @@ void main() {
     final routineId = await createRoutine("Morning");
 
     await pumpPractice(tester);
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Edit"));
     await tester.pumpAndSettle();
@@ -252,7 +253,7 @@ void main() {
     await createRoutine("Morning", exercises: [exerciseId]);
 
     await pumpPractice(tester);
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Duplicate"));
     await tester.pumpAndSettle();
@@ -277,7 +278,7 @@ void main() {
     final routineId = await createRoutine("Morning");
 
     await pumpPractice(tester);
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Delete"));
     await tester.pumpAndSettle();
@@ -287,7 +288,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(await repo.getRoutine(routineId), isNotNull);
 
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Delete"));
     await tester.pumpAndSettle();

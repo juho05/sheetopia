@@ -85,7 +85,7 @@ class _RoutineDetailPageState extends State<RoutineDetailPage> {
                         : () => context.go(
                             "/practice/routines/${widget.routineId}/details/play",
                           ),
-                    icon: const Icon(Icons.play_arrow),
+                    icon: const Icon(Symbols.play_arrow),
                     label: const Text("Play"),
                   ),
                 ),

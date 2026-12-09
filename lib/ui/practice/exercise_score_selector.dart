@@ -167,7 +167,7 @@ class _SelectScoreDialog extends StatelessWidget {
                             child: Icon(
                               score.file == null
                                   ? Symbols.cloud_off
-                                  : Icons.help_outline,
+                                  : Symbols.help,
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),

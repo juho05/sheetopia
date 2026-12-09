@@ -232,8 +232,9 @@ class _Toolbar extends StatelessWidget {
                         onPressed: viewModel.toggleDrawMode,
                         icon: Icon(
                           !viewModel.drawMode
-                              ? Icons.back_hand
+                              ? Symbols.back_hand
                               : CupertinoIcons.hand_draw_fill,
+                          fill: 1,
                         ),
                       ),
                       if (!viewModel.lasso)
@@ -259,18 +260,18 @@ class _Toolbar extends StatelessWidget {
                       const _SectionDivider(),
                       IconButton(
                         tooltip: "Undo",
-                        icon: const Icon(Icons.undo),
+                        icon: const Icon(Symbols.undo),
                         onPressed: viewModel.canUndo ? viewModel.undo : null,
                       ),
                       IconButton(
                         tooltip: "Redo",
-                        icon: const Icon(Icons.redo),
+                        icon: const Icon(Symbols.redo),
                         onPressed: viewModel.canRedo ? viewModel.redo : null,
                       ),
                       if (!viewModel.lasso)
                         IconButton(
                           tooltip: "Clear all",
-                          icon: const Icon(Icons.delete_outline),
+                          icon: const Icon(Symbols.delete_sweep),
                           onPressed: viewModel.hasAnnotations
                               ? () => _clear(context)
                               : null,
@@ -278,7 +279,7 @@ class _Toolbar extends StatelessWidget {
                       if (viewModel.lasso || onDone != null)
                         IconButton(
                           tooltip: "Done",
-                          icon: const Icon(Icons.check),
+                          icon: const Icon(Symbols.check),
                           onPressed: viewModel.lasso
                               ? () => viewModel.setColor(viewModel.colorValue)
                               : onDone,
@@ -419,22 +420,22 @@ class _LassoTools extends StatelessWidget {
       children: [
         IconButton(
           tooltip: "Delete",
-          icon: const Icon(Icons.delete),
+          icon: const Icon(Symbols.delete),
           onPressed: selected ? viewModel.deleteSelection : null,
         ),
         IconButton(
           tooltip: "Cut",
-          icon: const Icon(Icons.content_cut),
+          icon: const Icon(Symbols.content_cut),
           onPressed: selected ? viewModel.cutSelection : null,
         ),
         IconButton(
           tooltip: "Copy",
-          icon: const Icon(Icons.content_copy),
+          icon: const Icon(Symbols.content_copy),
           onPressed: selected ? viewModel.copySelection : null,
         ),
         IconButton(
           tooltip: "Paste",
-          icon: const Icon(Icons.content_paste),
+          icon: const Icon(Symbols.content_paste),
           onPressed: viewModel.canPaste ? onPaste : null,
         ),
       ],

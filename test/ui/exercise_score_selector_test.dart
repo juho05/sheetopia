@@ -122,7 +122,7 @@ void main() {
     await tester.tap(find.text("First"));
     await tester.pumpAndSettle();
 
-    expect(find.byIcon(Icons.help_outline), findsOneWidget);
+    expect(find.byIcon(Symbols.help), findsOneWidget);
     expect(find.byIcon(Symbols.cloud_off), findsNothing);
 
     await tester.tap(find.text("Second"));
@@ -176,7 +176,7 @@ void main() {
     await pumpToolbar(
       tester,
       [score("A very long score title that would take up the whole toolbar")],
-      trailing: [IconButton(onPressed: () {}, icon: const Icon(Icons.timer))],
+      trailing: [IconButton(onPressed: () {}, icon: const Icon(Symbols.timer))],
     );
 
     final title = tester.getRect(find.byType(ExerciseScoreSelector));

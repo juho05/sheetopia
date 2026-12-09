@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/ui/common/fading_overlay.dart';
 import 'package:sheetopia/ui/score/chrome/play_session.dart';
@@ -41,7 +42,9 @@ class FullScreenButton extends StatelessWidget {
             ),
             iconSize: 26,
             padding: const EdgeInsets.all(10),
-            icon: Icon(fullScreen ? Icons.fullscreen_exit : Icons.fullscreen),
+            icon: Icon(
+              fullScreen ? Symbols.fullscreen_exit : Symbols.fullscreen,
+            ),
           ),
         ),
       ),

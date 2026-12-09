@@ -8,6 +8,7 @@
 
 import 'dart:collection';
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/data/repositories/practice/exercise_category.dart';
 import 'package:sheetopia/data/repositories/scores/difficulty.dart';
@@ -360,12 +361,12 @@ class _BulkEditMetadataDialogState extends State<BulkEditMetadataDialog> {
         final lower = label.toLowerCase();
         return [
           MetadataRow(
-            icon: Icons.add,
+            icon: Symbols.add,
             label: "Add",
             child: _valueChips(_addValues, _removeValues, "Add $lower"),
           ),
           MetadataRow(
-            icon: Icons.remove,
+            icon: Symbols.remove,
             label: "Remove",
             child: _valueChips(_removeValues, _addValues, "Remove $lower"),
           ),
@@ -373,12 +374,12 @@ class _BulkEditMetadataDialogState extends State<BulkEditMetadataDialog> {
       case BulkInputKind.tags:
         return [
           MetadataRow(
-            icon: Icons.add,
+            icon: Symbols.add,
             label: "Add",
             child: _tagSelector(field, _addTags, _removeTags, "Add tags"),
           ),
           MetadataRow(
-            icon: Icons.remove,
+            icon: Symbols.remove,
             label: "Remove",
             child: _tagSelector(field, _removeTags, _addTags, "Remove tags"),
           ),

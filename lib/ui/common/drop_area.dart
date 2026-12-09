@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:cross_file/cross_file.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/rendering.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/ui/common/fading_overlay.dart';
 
@@ -27,7 +28,7 @@ class DropArea extends StatefulWidget {
     required this.onDrop,
     this.enabled = true,
     this.label = "Drop to import",
-    this.icon = Icons.file_download_outlined,
+    this.icon = Symbols.download,
   });
 
   @override

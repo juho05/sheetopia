@@ -5,6 +5,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/ui/common/auto_complete_field.dart';
 import 'package:sheetopia/ui/common/metadata_row.dart';
@@ -68,7 +69,7 @@ class _TextFilterFieldState extends State<TextFilterField> {
         hintText: widget.hintText,
         suffixIcon: widget.value.isNotEmpty
             ? IconButton(
-                icon: const Icon(Icons.clear),
+                icon: const Icon(Symbols.close),
                 onPressed: () {
                   _controller.clear();
                   widget.onChanged("");

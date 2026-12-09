@@ -8,6 +8,7 @@
 
 import 'dart:async';
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 class SearchInput extends StatefulWidget {
@@ -111,9 +112,9 @@ class _SearchInputState extends State<SearchInput> with RestorationMixin {
         labelText: widget.label,
         border: widget.border ? const OutlineInputBorder() : null,
         suffixIcon: _isEmpty
-            ? const Icon(Icons.search)
+            ? const Icon(Symbols.search)
             : IconButton(
-                icon: const Icon(Icons.clear),
+                icon: const Icon(Symbols.close),
                 onPressed: () {
                   _controller.value.clear();
                   _updateSearch("");

@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -132,17 +133,14 @@ class _SetMidiAction extends StatelessWidget {
           FilledButton.icon(
             onPressed: !disabled ? onSet : null,
             label: const Text("Set"),
-            icon: const Icon(Icons.edit),
+            icon: const Icon(Symbols.edit),
           )
         else
           Row(
             spacing: 8,
             children: [
               Text(value!),
-              IconButton(
-                icon: const Icon(Icons.delete_outline),
-                onPressed: onReset,
-              ),
+              IconButton(icon: const Icon(Symbols.delete), onPressed: onReset),
             ],
           ),
       ],

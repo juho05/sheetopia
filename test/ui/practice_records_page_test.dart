@@ -8,6 +8,7 @@
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -170,7 +171,7 @@ void main() {
     );
     await pumpRecords(tester);
 
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Delete"));
     await tester.pumpAndSettle();

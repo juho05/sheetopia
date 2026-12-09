@@ -11,7 +11,7 @@ import 'package:sheetopia/ui/common/metadata_field.dart';
 
 enum ScoreField implements MetadataField {
   composer("Composer", Symbols.artist),
-  arranger("Arranger", Symbols.queue_music),
+  arranger("Arranger", Symbols.person_edit),
   partOf("Part of", Symbols.stacks),
   musicalKey("Key", Symbols.music_note),
   source("Source", Symbols.book_2),

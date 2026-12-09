@@ -8,6 +8,7 @@
 
 import 'dart:math';
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:sheetopia/data/repositories/scores/tag.dart';
@@ -100,7 +101,7 @@ class AddTagsDialog extends StatelessWidget {
                         alignment: AlignmentGeometry.topLeft,
                         child: IconButton(
                           onPressed: () => viewModel.exitManageTagsMode(),
-                          icon: const Icon(Icons.arrow_back),
+                          icon: const Icon(Symbols.arrow_back),
                         ),
                       ),
                     if (!viewModel.manageTagsMode && enableTagManagement)
@@ -108,7 +109,7 @@ class AddTagsDialog extends StatelessWidget {
                         alignment: AlignmentGeometry.topRight,
                         child: IconButton(
                           onPressed: () => viewModel.enterManageTagsMode(),
-                          icon: const Icon(Icons.edit),
+                          icon: const Icon(Symbols.edit),
                         ),
                       ),
                   ],
@@ -300,7 +301,10 @@ class _TagListItem extends StatelessWidget {
             mainAxisSize: MainAxisSize.max,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(selected ? Icons.check_box : Icons.check_box_outline_blank),
+              Icon(
+                selected ? Symbols.check_box : Symbols.check_box_outline_blank,
+                fill: selected ? 1 : 0,
+              ),
               Flexible(child: TagBadge(tag: tag)),
             ],
           ),
@@ -342,9 +346,9 @@ class _ManageTagListItem extends StatelessWidget {
                 IconButton(
                   onPressed: onDelete,
                   color: theme.colorScheme.error,
-                  icon: const Icon(Icons.delete_outline),
+                  icon: const Icon(Symbols.delete),
                 ),
-                IconButton(onPressed: onEdit, icon: const Icon(Icons.edit)),
+                IconButton(onPressed: onEdit, icon: const Icon(Symbols.edit)),
               ],
             ),
           ],

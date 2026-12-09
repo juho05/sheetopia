@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -96,7 +97,7 @@ class _SetlistDetailPageState extends State<SetlistDetailPage> {
           borderRadius: BorderRadius.circular(4),
         ),
         child: Icon(
-          Icons.music_off,
+          Symbols.music_off,
           size: 20,
           color: theme.colorScheme.onSurfaceVariant,
         ),
@@ -147,7 +148,7 @@ class _SetlistDetailPageState extends State<SetlistDetailPage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            icon: const Icon(Icons.close),
+            icon: const Icon(Symbols.close),
             tooltip: "Remove",
             onPressed: () => _viewModel.removeEntry(index),
           ),
@@ -155,7 +156,7 @@ class _SetlistDetailPageState extends State<SetlistDetailPage> {
             index: index,
             child: const Padding(
               padding: EdgeInsets.all(8),
-              child: Icon(Icons.drag_handle),
+              child: Icon(Symbols.drag_handle),
             ),
           ),
         ],
@@ -192,7 +193,7 @@ class _SetlistDetailPageState extends State<SetlistDetailPage> {
                   onPressed: _viewModel.entries.isEmpty
                       ? null
                       : () => context.go("/setlists/${widget.setlistId}/play"),
-                  icon: const Icon(Icons.play_arrow),
+                  icon: const Icon(Symbols.play_arrow),
                   label: const Text("Play"),
                 ),
               ),
@@ -200,7 +201,7 @@ class _SetlistDetailPageState extends State<SetlistDetailPage> {
           ),
           floatingActionButton: FloatingActionButton.extended(
             onPressed: setlist == null ? null : _addScores,
-            icon: const Icon(Icons.add),
+            icon: const Icon(Symbols.add),
             label: const Text("Add scores"),
           ),
           body: SafeArea(

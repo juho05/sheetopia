@@ -96,7 +96,7 @@ class _ManageCategoriesDialogState extends State<ManageCategoriesDialog> {
           index: index,
           child: const Padding(
             padding: EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-            child: Icon(Icons.drag_handle),
+            child: Icon(Symbols.drag_handle),
           ),
         ),
         title: entry.category.name,

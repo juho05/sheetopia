@@ -328,12 +328,12 @@ void main() {
     await pumpExercises(tester);
 
     await longPressExercise(tester, "Exercise 1");
-    await tester.tap(find.byIcon(Icons.select_all));
+    await tester.tap(find.byIcon(Symbols.select_all));
     await settle(tester);
 
     expect(find.text("3 selected"), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.deselect));
+    await tester.tap(find.byIcon(Symbols.deselect));
     await settle(tester);
 
     expect(find.text("Exercises"), findsOneWidget);

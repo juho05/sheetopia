@@ -6,8 +6,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:sheetopia/data/repositories/sync/sync_repository.dart';
 import 'package:sheetopia/ui/home/sync_dialog.dart';
@@ -29,14 +29,14 @@ class SyncIcon extends StatelessWidget {
           valueListenable: syncRepository.state,
           builder: (context, state, _) {
             return switch (state) {
-              SyncState.none => const Icon(Icons.cloud_off_outlined),
-              SyncState.offline => const Icon(Icons.wifi_off),
-              SyncState.error => const Icon(Symbols.cloud_alert),
-              SyncState.partial => const Icon(Symbols.cloud_alert),
-              SyncState.success => const Icon(Icons.cloud_done),
+              SyncState.none => const Icon(Symbols.cloud_off),
+              SyncState.offline => const Icon(Symbols.wifi_off),
+              SyncState.error => const Icon(Symbols.cloud_alert, fill: 1),
+              SyncState.partial => const Icon(Symbols.cloud_alert, fill: 1),
+              SyncState.success => const Icon(Symbols.cloud_done, fill: 1),
               SyncState.syncing => Stack(
                 children: [
-                  const Icon(Icons.cloud),
+                  const Icon(Symbols.cloud, fill: 1),
                   Padding(
                     padding: const EdgeInsetsGeometry.all(8),
                     child: CircularProgressIndicator(

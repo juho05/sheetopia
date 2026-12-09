@@ -759,7 +759,7 @@ class _PdfLoadErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, size: 48, color: muted),
+            Icon(Symbols.error, size: 48, color: muted),
             const SizedBox(height: 16),
             Text(
               "This PDF could not be opened.",

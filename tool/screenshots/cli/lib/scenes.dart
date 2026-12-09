@@ -50,8 +50,8 @@ final scenes = <Scene>[
     if (await c.d.visible(text: 'Filter')) {
       await c.d.tap(text: 'Filter');
     } else {
-      // Compact layouts show only the icon (Icons.filter_alt_outlined).
-      final button = (await c.d.describe()).where((i) => i.icon == '0xf068').firstOrNull;
+      // Compact layouts show only the icon (Symbols.filter_alt).
+      final button = (await c.d.describe()).where((i) => i.icon == '0xef4f').firstOrNull;
       if (button == null) throw ToolException('no filter button');
       await c.d.tapAt(button.center);
       await c.d.settle();

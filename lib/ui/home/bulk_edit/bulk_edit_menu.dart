@@ -167,7 +167,7 @@ class _BulkEditMenuState extends State<BulkEditMenu> {
         ),
         ContextMenuOption(
           title: "Add to setlist",
-          icon: Icons.playlist_add,
+          icon: Symbols.playlist_add,
           onSelected: (_) async {
             final setlist = await SelectSetlistDialog.show(
               context,

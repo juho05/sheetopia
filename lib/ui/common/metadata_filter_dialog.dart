@@ -5,6 +5,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/data/services/database/tags_table.dart';
 import 'package:sheetopia/ui/common/add_field_row.dart';
@@ -127,7 +128,7 @@ class _MetadataFilterDialogState<T extends MetadataField>
                               setState(_fields.clear);
                             }
                           : null,
-                      icon: const Icon(Icons.filter_alt_off_outlined),
+                      icon: const Icon(Symbols.filter_alt_off),
                       label: const Text("Clear"),
                     ),
                     FilledButton(

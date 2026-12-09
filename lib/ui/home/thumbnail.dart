@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:sheetopia/data/repositories/scores/score.dart';
@@ -91,9 +92,7 @@ class _ThumbnailState extends State<Thumbnail> {
             child: image != null
                 ? Image.file(image, fit: BoxFit.cover)
                 : widget.score.file != null && !widget.score.fileType.isKnown
-                ? const Center(
-                    child: Icon(Icons.help_outline, color: Colors.black54),
-                  )
+                ? const Center(child: Icon(Symbols.help, color: Colors.black54))
                 : null,
           );
         },

@@ -9,6 +9,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:sheetopia/data/repositories/scores/difficulty.dart';
@@ -162,7 +163,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.widgetWithText(TextField, "Busoni"),
-        matching: find.byIcon(Icons.clear),
+        matching: find.byIcon(Symbols.close),
       ),
       kind: PointerDeviceKind.mouse,
     );

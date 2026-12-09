@@ -8,6 +8,7 @@
 
 import 'dart:io';
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/ui/common/choice_dialog.dart';
 
@@ -28,12 +29,12 @@ class ImportSourceDialog {
         ChoiceOption(
           value: ImportSource.file,
           title: "Import files",
-          leading: Icon(Icons.file_open),
+          leading: Icon(Symbols.file_open),
         ),
         ChoiceOption(
           value: ImportSource.scan,
           title: "Scan pages",
-          leading: Icon(Icons.document_scanner),
+          leading: Icon(Symbols.document_scanner),
         ),
       ],
     );

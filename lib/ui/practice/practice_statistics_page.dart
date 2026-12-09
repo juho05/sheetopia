@@ -144,7 +144,7 @@ class _PracticeStatisticsPageState extends State<PracticeStatisticsPage> {
           ),
           TextButton.icon(
             onPressed: () => context.go("/practice/statistics/records"),
-            icon: const Icon(Symbols.edit_note),
+            icon: const Icon(Symbols.history),
             label: const Text("Records"),
           ),
           const SizedBox(width: 8),

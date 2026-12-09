@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -223,7 +224,7 @@ void main() {
     expect(find.text("Chromatic"), findsOneWidget);
     expect(find.text("20"), findsOneWidget);
     expect(find.text("1 exercise • 20min"), findsOneWidget);
-    expect(find.byIcon(Icons.more_vert), findsOneWidget);
+    expect(find.byIcon(Symbols.more_vert), findsOneWidget);
   });
 
   testWidgets("editing an entry updates the routine", (tester) async {
@@ -367,7 +368,7 @@ void main() {
     );
 
     await pumpPage(tester, routineId: routineId);
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Delete"));
     await tester.pumpAndSettle();
@@ -382,7 +383,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(await repo.getRoutine(routineId), isNotNull);
 
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Delete"));
     await tester.pumpAndSettle();

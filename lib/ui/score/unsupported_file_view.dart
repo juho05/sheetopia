@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 
@@ -24,7 +25,7 @@ class UnsupportedFileView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.help_outline, size: 48, color: muted),
+            Icon(Symbols.help, size: 48, color: muted),
             const SizedBox(height: 16),
             Text(
               "This score needs a newer version of Sheetopia.",

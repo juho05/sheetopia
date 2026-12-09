@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FilterButton extends StatelessWidget {
@@ -27,8 +28,8 @@ class FilterButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final icon = active
-        ? const Icon(Icons.filter_alt)
-        : const Icon(Icons.filter_alt_outlined);
+        ? const Icon(Symbols.filter_alt, fill: 1)
+        : const Icon(Symbols.filter_alt);
     if (collapsed) {
       return IconButton(icon: icon, onPressed: onPressed);
     }

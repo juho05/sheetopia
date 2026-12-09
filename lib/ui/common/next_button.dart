@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 class NextButton extends StatelessWidget {
@@ -26,7 +27,7 @@ class NextButton extends StatelessWidget {
       child: Row(
         spacing: 2,
         mainAxisSize: MainAxisSize.min,
-        children: [Text(label ?? "Next"), const Icon(Icons.navigate_next)],
+        children: [Text(label ?? "Next"), const Icon(Symbols.navigate_next)],
       ),
     );
   }

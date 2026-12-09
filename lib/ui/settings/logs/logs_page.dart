@@ -9,6 +9,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:logger/logger.dart';
@@ -58,7 +59,7 @@ class _LogsPageState extends State<LogsPage> {
           // the Android share dialog does not allow saving the file
           if (!shareButton || (!kIsWeb && Platform.isAndroid))
             MenuButton(
-              icon: const Icon(Icons.save_alt),
+              icon: const Icon(Symbols.save_alt),
               tooltip: "Save log",
               options: [
                 ContextMenuOption(
@@ -101,7 +102,7 @@ class _LogsPageState extends State<LogsPage> {
                 }
 
                 return MenuButton(
-                  icon: const Icon(Icons.share),
+                  icon: const Icon(Symbols.share),
                   tooltip: "Share log",
                   options: [
                     ContextMenuOption(
@@ -166,7 +167,7 @@ class _LogsPageState extends State<LogsPage> {
                           ),
                         ],
                       ),
-                      trailing: const Icon(Icons.edit),
+                      trailing: const Icon(Symbols.edit),
                       onTap: () async {
                         final chosenSession = await context.push<DateTime>(
                           "/settings/debug/logs/session",

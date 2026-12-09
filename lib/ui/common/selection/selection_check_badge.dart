@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 class SelectionCheckBadge extends StatelessWidget {
@@ -33,7 +34,7 @@ class SelectionCheckBadge extends StatelessWidget {
                 ),
         ),
         child: selected
-            ? Icon(Icons.check, size: 18, color: theme.colorScheme.onPrimary)
+            ? Icon(Symbols.check, size: 18, color: theme.colorScheme.onPrimary)
             : null,
       ),
     );

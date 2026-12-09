@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:sheetopia/data/repositories/logger/log.dart';
@@ -98,7 +99,7 @@ class LogMessageDetailsField extends StatelessWidget {
               Toast.show("Failed to copy ${label.toLowerCase()}!");
             }
           },
-          icon: const Icon(Icons.copy),
+          icon: const Icon(Symbols.content_copy),
         ),
       ),
       style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontSize: 14),

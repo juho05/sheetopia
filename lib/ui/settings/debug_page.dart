@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:logger/logger.dart';
@@ -100,7 +101,7 @@ class _DebugPageState extends State<DebugPage> {
                       context.go("/settings/debug/logs");
                     },
                     darkTonal: true,
-                    icon: Icons.list,
+                    icon: Symbols.list,
                     child: const Text("View logs"),
                   ),
                 ),

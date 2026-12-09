@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sheetopia/ui/common/fab_menu.dart';
@@ -31,8 +32,8 @@ void main() {
 
   testWidgets("the menu opens and closes on tapping the fab", (tester) async {
     await pumpMenu(tester, [
-      FabMenuItem(label: "First", icon: Icons.add, onPressed: () {}),
-      FabMenuItem(label: "Second", icon: Icons.edit, onPressed: () {}),
+      FabMenuItem(label: "First", icon: Symbols.add, onPressed: () {}),
+      FabMenuItem(label: "Second", icon: Symbols.edit, onPressed: () {}),
     ]);
     expect(find.text("First"), findsNothing);
 
@@ -97,7 +98,7 @@ void main() {
   testWidgets("a single item collapses into a regular fab", (tester) async {
     var taps = 0;
     await pumpMenu(tester, [
-      FabMenuItem(label: "Only", icon: Icons.edit, onPressed: () => taps++),
+      FabMenuItem(label: "Only", icon: Symbols.edit, onPressed: () => taps++),
     ]);
 
     await tester.tap(find.byType(FloatingActionButton));
@@ -111,11 +112,11 @@ void main() {
     tester,
   ) async {
     await pumpMenu(tester, [
-      FabMenuItem(label: "Only", icon: Icons.edit, onPressed: () {}),
+      FabMenuItem(label: "Only", icon: Symbols.edit, onPressed: () {}),
     ], extended: true);
 
     expect(find.text("Only"), findsOneWidget);
-    expect(find.byIcon(Icons.edit), findsOneWidget);
+    expect(find.byIcon(Symbols.edit), findsOneWidget);
   });
 
   testWidgets("an explicit icon and label win over the single item", (
@@ -123,21 +124,21 @@ void main() {
   ) async {
     await pumpMenu(
       tester,
-      [FabMenuItem(label: "Only", icon: Icons.edit, onPressed: () {})],
+      [FabMenuItem(label: "Only", icon: Symbols.edit, onPressed: () {})],
       extended: true,
       label: const Text("Add"),
-      icon: const Icon(Icons.playlist_add),
+      icon: const Icon(Symbols.playlist_add),
     );
 
     expect(find.text("Add"), findsOneWidget);
     expect(find.text("Only"), findsNothing);
-    expect(find.byIcon(Icons.playlist_add), findsOneWidget);
-    expect(find.byIcon(Icons.edit), findsNothing);
+    expect(find.byIcon(Symbols.playlist_add), findsOneWidget);
+    expect(find.byIcon(Symbols.edit), findsNothing);
   });
 
   testWidgets("the fab icon defaults to add", (tester) async {
     await pumpMenu(tester, [FabMenuItem(label: "Only", onPressed: () {})]);
-    expect(find.byIcon(Icons.add), findsOneWidget);
+    expect(find.byIcon(Symbols.add), findsOneWidget);
   });
 
   testWidgets("without items the fab is disabled", (tester) async {
@@ -152,8 +153,8 @@ void main() {
     await pumpMenu(
       tester,
       [
-        FabMenuItem(label: "First", icon: Icons.add, onPressed: () {}),
-        FabMenuItem(label: "Second", icon: Icons.edit, onPressed: () {}),
+        FabMenuItem(label: "First", icon: Symbols.add, onPressed: () {}),
+        FabMenuItem(label: "Second", icon: Symbols.edit, onPressed: () {}),
       ],
       extended: true,
       label: const Text("Add scores"),

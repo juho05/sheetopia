@@ -174,7 +174,7 @@ class _SequenceSheetState extends State<SequenceSheet> {
                                           child: Icon(
                                             item.playable
                                                 ? Symbols.description
-                                                : Icons.music_off,
+                                                : Symbols.music_off,
                                             color: theme
                                                 .colorScheme
                                                 .onSurfaceVariant,

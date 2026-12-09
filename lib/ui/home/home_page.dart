@@ -9,15 +9,16 @@
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/setlists/setlists_repository.dart';
 import 'package:sheetopia/integrate_appimage.dart';
 import 'package:sheetopia/ui/common/drop_area.dart';
 import 'package:sheetopia/ui/common/fab_menu.dart';
+import 'package:sheetopia/ui/common/name_dialog.dart';
 import 'package:sheetopia/ui/common/selection/clear_selection_button.dart';
 import 'package:sheetopia/ui/common/selection/select_all_button.dart';
 import 'package:sheetopia/ui/common/selection/selection_model.dart';
@@ -33,7 +34,6 @@ import 'package:sheetopia/ui/practice/import_exercise_scores_choice_dialog.dart'
 import 'package:sheetopia/ui/practice/practice_page.dart';
 import 'package:sheetopia/ui/practice/practice_routines_viewmodel.dart';
 import 'package:sheetopia/ui/setlists/bulk_edit/setlists_bulk_edit_menu.dart';
-import 'package:sheetopia/ui/common/name_dialog.dart';
 import 'package:sheetopia/ui/setlists/setlists_view.dart';
 import 'package:sheetopia/ui/setlists/setlists_viewmodel.dart';
 import 'package:sheetopia/upgrade_messages.dart';
@@ -362,7 +362,8 @@ class _HomePageState extends State<HomePage> {
                                                       context.go("/settings");
                                                     },
                                                     icon: const Icon(
-                                                      Icons.settings,
+                                                      Symbols.settings,
+                                                      fill: 1,
                                                     ),
                                                   ),
                                                 ),
@@ -470,7 +471,7 @@ class _HomePageState extends State<HomePage> {
                                                   2 => "Create routine",
                                                   _ => "",
                                                 },
-                                                icon: const Icon(Icons.add),
+                                                icon: const Icon(Symbols.add),
                                                 items: switch (viewModel
                                                     .tabIndex) {
                                                   0 => [
@@ -484,7 +485,7 @@ class _HomePageState extends State<HomePage> {
                                                             _scanScore(context),
                                                       ),
                                                     FabMenuItem(
-                                                      icon: Icons.file_open,
+                                                      icon: Symbols.file_open,
                                                       label: "Import files",
                                                       onPressed: () =>
                                                           _importScores(

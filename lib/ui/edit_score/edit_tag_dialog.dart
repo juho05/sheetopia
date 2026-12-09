@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart' as legacy;
 import 'package:flutter_colorpicker/flutter_colorpicker.dart'
     show ColorPicker, PaletteType;
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:reactive_forms/reactive_forms.dart' hide ReactiveTextField;
@@ -160,13 +161,13 @@ class _EditTagDialogState extends State<EditTagDialog> {
                     children: [
                       if (color == null)
                         OutlinedButton.icon(
-                          icon: const Icon(Icons.edit),
+                          icon: const Icon(Symbols.edit),
                           label: const Text("Color"),
                           onPressed: () => _pickColor(field),
                         ),
                       if (color != null)
                         FilledButton.icon(
-                          icon: const Icon(Icons.edit),
+                          icon: const Icon(Symbols.edit),
                           label: const Text("Color"),
                           style: FilledButton.styleFrom(
                             backgroundColor: color,

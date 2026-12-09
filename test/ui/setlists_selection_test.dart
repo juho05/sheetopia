@@ -162,11 +162,11 @@ void main() {
     await createSetlists(3);
     await pumpSetlists(tester);
 
-    expect(find.byIcon(Icons.queue_music), findsNWidgets(3));
+    expect(find.byIcon(Symbols.queue_music), findsNWidgets(3));
 
     await longPressSetlist(tester, "Setlist 1");
 
-    expect(find.byIcon(Icons.queue_music), findsNothing);
+    expect(find.byIcon(Symbols.queue_music), findsNothing);
     expect(find.byIcon(Symbols.check), findsOneWidget);
     expect(find.byIcon(Symbols.radio_button_unchecked), findsNWidgets(2));
   });
@@ -252,7 +252,7 @@ void main() {
     await longPressSetlist(tester, "Setlist 0");
     await tapSetlist(tester, "Setlist 1");
 
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await settle(tester);
     await tester.tap(find.text("Delete"));
     await settle(tester);
@@ -273,7 +273,7 @@ void main() {
 
     await longPressSetlist(tester, "Setlist 0");
 
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await settle(tester);
     await tester.tap(find.text("Delete"));
     await settle(tester);

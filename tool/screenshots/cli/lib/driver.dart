@@ -24,7 +24,7 @@ class Item {
   final String type;
   final String? text;
 
-  /// Code point of an icon button without tooltip, e.g. `0xf068`.
+  /// Code point of an icon button without tooltip, e.g. `0xef4f`.
   final String? icon;
   final double x, y, width, height;
 

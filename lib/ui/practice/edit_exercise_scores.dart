@@ -425,18 +425,18 @@ class _ScoreFileMenu extends StatelessWidget {
         options: [
           if (mobile)
             ContextMenuOption(
-              icon: Icons.share,
+              icon: Symbols.share,
               title: "Share",
               onSelected: (_) => _share(context),
             ),
           if (!Platform.isIOS)
             ContextMenuOption(
-              icon: Icons.save_alt,
+              icon: Symbols.save_alt,
               title: "Export",
               onSelected: (_) => _export(),
             ),
           ContextMenuOption(
-            icon: Icons.edit,
+            icon: Symbols.swap_horiz,
             title: "Change file",
             onSelected: (_) => _changeFile(),
           ),
@@ -471,7 +471,7 @@ class _AddScorePlaceholder extends StatelessWidget {
                     Expanded(
                       child: Button(
                         onPressed: onAdd,
-                        icon: Symbols.upload_file,
+                        icon: Symbols.file_open,
                         darkTonal: true,
                         child: constraints.maxWidth >= 375
                             ? const Text("Import score")

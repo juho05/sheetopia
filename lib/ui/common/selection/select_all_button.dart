@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 class SelectAllButton extends StatelessWidget {
@@ -31,7 +32,7 @@ class SelectAllButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return IconButton(
       tooltip: _allSelected ? "Deselect all" : "Select all",
-      icon: Icon(_allSelected ? Icons.deselect : Icons.select_all),
+      icon: Icon(_allSelected ? Symbols.deselect : Symbols.select_all),
       onPressed: _allSelected ? onClearSelection : onSelectAll,
     );
   }

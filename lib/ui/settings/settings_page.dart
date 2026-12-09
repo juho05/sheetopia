@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_system_integration/flutter_system_integration.dart';
 import 'package:go_router/go_router.dart';
@@ -36,28 +37,28 @@ class SettingsPage extends StatelessWidget {
           children: [
             ListTile(
               title: const Text("Page Turning"),
-              trailing: const Icon(Icons.arrow_forward_ios_outlined),
+              trailing: const Icon(Symbols.chevron_right),
               onTap: () {
                 context.go("/settings/pageTurning");
               },
             ),
             ListTile(
               title: const Text("Appearance"),
-              trailing: const Icon(Icons.arrow_forward_ios_outlined),
+              trailing: const Icon(Symbols.chevron_right),
               onTap: () {
                 context.go("/settings/appearance");
               },
             ),
             ListTile(
               title: const Text("Page Margins"),
-              trailing: const Icon(Icons.arrow_forward_ios_outlined),
+              trailing: const Icon(Symbols.chevron_right),
               onTap: () {
                 context.go("/settings/pageCrop");
               },
             ),
             ListTile(
               title: const Text("Import/Export"),
-              trailing: const Icon(Icons.arrow_forward_ios_outlined),
+              trailing: const Icon(Symbols.chevron_right),
               onTap: () {
                 context.go("/settings/importExport");
               },
@@ -65,7 +66,7 @@ class SettingsPage extends StatelessWidget {
             if (!systemIntegrationConfig.versionCheckExternallyDisabled)
               ListTile(
                 title: const Text("Version Checking"),
-                trailing: const Icon(Icons.arrow_forward_ios_outlined),
+                trailing: const Icon(Symbols.chevron_right),
                 onTap: () {
                   context.go("/settings/versionChecking");
                 },
@@ -73,19 +74,19 @@ class SettingsPage extends StatelessWidget {
             if (AppImageRepository.isAppImage)
               ListTile(
                 title: const Text("AppImage Integration"),
-                trailing: const Icon(Icons.arrow_forward_ios),
+                trailing: const Icon(Symbols.chevron_right),
                 onTap: () => context.go("/settings/appimage"),
               ),
             ListTile(
               title: const Text("Debug"),
-              trailing: const Icon(Icons.arrow_forward_ios_outlined),
+              trailing: const Icon(Symbols.chevron_right),
               onTap: () {
                 context.go("/settings/debug");
               },
             ),
             ListTile(
               title: const Text("About"),
-              trailing: const Icon(Icons.info_outline),
+              trailing: const Icon(Symbols.info),
               onTap: () async {
                 final version =
                     "v${await VersionRepository.getCurrentVersion()}";

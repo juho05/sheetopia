@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:sheetopia/data/repositories/settings/settings_repository.dart';
@@ -104,7 +105,7 @@ class ViewOptionsDialog extends StatelessWidget {
                   spacing: 8,
                   children: [
                     OutlinedButton.icon(
-                      icon: const Icon(Icons.draw),
+                      icon: const Icon(Symbols.draw),
                       label: const Text("Annotate"),
                       onPressed: annotation.canEnter
                           ? () {

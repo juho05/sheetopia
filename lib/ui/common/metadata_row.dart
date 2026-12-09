@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 import 'package:dotted_border/dotted_border.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reactive_forms/reactive_forms.dart' hide ReactiveTextField;
 import 'package:sheetopia/ui/common/auto_complete_field.dart';
@@ -156,7 +157,7 @@ class MetadataRow extends StatelessWidget {
       ...trailing,
       if (onRemove != null)
         IconButton(
-          icon: const Icon(Icons.remove_circle_outline),
+          icon: const Icon(Symbols.close),
           iconSize: 18,
           visualDensity: VisualDensity.compact,
           tooltip: "Remove field",
@@ -263,7 +264,7 @@ class MetadataChips extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       spacing: 4,
                       children: [
-                        const Icon(Icons.add, size: 14),
+                        const Icon(Symbols.add, size: 14),
                         Text("Add", style: theme.textTheme.bodySmall),
                       ],
                     ),

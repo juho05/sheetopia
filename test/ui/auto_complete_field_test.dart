@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,7 +51,7 @@ void main() {
               decoration: InputDecoration(
                 suffixIcon: clearButton
                     ? IconButton(
-                        icon: const Icon(Icons.clear),
+                        icon: const Icon(Symbols.close),
                         onPressed: () {},
                       )
                     : null,

@@ -7,6 +7,7 @@
  */
 
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:sheetopia/ui/common/delete_menu_option.dart';
@@ -52,7 +53,7 @@ class EditExercisePage extends StatelessWidget {
                       child: FilledButton.icon(
                         onPressed: () =>
                             context.go("/practice/exercises/$exerciseId/play"),
-                        icon: const Icon(Icons.play_arrow),
+                        icon: const Icon(Symbols.play_arrow),
                         label: const Text("Play"),
                       ),
                     ),

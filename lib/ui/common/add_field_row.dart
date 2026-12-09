@@ -5,6 +5,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/ui/common/choice_dialog.dart';
 import 'package:sheetopia/ui/common/rounded_tile_icon.dart';
@@ -50,7 +51,7 @@ class AddFieldRow<T extends MetadataField> extends StatelessWidget {
         child: Row(
           spacing: 12,
           children: [
-            Icon(Icons.add, size: 20, color: color),
+            Icon(Symbols.add, size: 20, color: color),
             Text(
               label,
               style: theme.textTheme.bodyMedium!.copyWith(

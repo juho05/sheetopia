@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sheetopia/data/repositories/scores/score.dart';
@@ -194,7 +195,7 @@ class ScoreGridCell extends StatelessWidget {
                           onPressed: () {
                             context.go("/scores/${score.id}/edit");
                           },
-                          icon: const Icon(Icons.edit),
+                          icon: const Icon(Symbols.edit),
                         ),
                       ),
                     ),

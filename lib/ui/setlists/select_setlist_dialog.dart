@@ -8,6 +8,7 @@
 
 import 'dart:math';
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:sheetopia/data/repositories/setlists/setlist.dart';
@@ -134,7 +135,7 @@ class _SelectSetlistDialogState extends State<SelectSetlistDialog> {
         itemBuilder: (context, index) {
           final setlist = setlists[index];
           return RoundedListTile(
-            leading: const RoundedTileIcon(icon: Icons.queue_music),
+            leading: const RoundedTileIcon(icon: Symbols.queue_music),
             title: setlist.name,
             subtitle: Text(
               "${setlist.entryCount} "

@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -49,7 +50,7 @@ class ChooseLogSessionPage extends StatelessWidget {
                       trailing: s == highlight
                           ? const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 8),
-                              child: Icon(Icons.check),
+                              child: Icon(Symbols.check),
                             )
                           : null,
                     );

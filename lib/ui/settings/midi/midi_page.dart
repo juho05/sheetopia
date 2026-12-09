@@ -7,6 +7,7 @@
  */
 
 import 'package:flutter_midi_command/flutter_midi_command.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -57,7 +58,7 @@ class MidiPage extends StatelessWidget {
                                   ? _BatteryLevel(level: device.batteryLevel!)
                                   : null,
                               minTileHeight: 56,
-                              trailing: const Icon(Icons.arrow_forward_ios),
+                              trailing: const Icon(Symbols.chevron_right),
                               onTap: () {
                                 context.go(
                                   "/settings/pageTurning/midi/devices/${Uri.encodeComponent(device.id)}",
@@ -189,7 +190,7 @@ class _BluetoothIssueTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.onSurfaceVariant;
     return ListTile(
-      leading: Icon(Icons.bluetooth_disabled, color: color),
+      leading: Icon(Symbols.bluetooth_disabled, color: color),
       title: Text(issue.title),
       subtitle: Text(issue.message),
       textColor: color,
@@ -224,19 +225,19 @@ class _BatteryLevel extends StatelessWidget {
 }
 
 IconData _batteryIcon(int level) => switch (level) {
-  <= 5 => Icons.battery_0_bar,
-  <= 20 => Icons.battery_1_bar,
-  <= 35 => Icons.battery_2_bar,
-  <= 50 => Icons.battery_3_bar,
-  <= 65 => Icons.battery_4_bar,
-  <= 80 => Icons.battery_5_bar,
-  <= 95 => Icons.battery_6_bar,
-  _ => Icons.battery_full,
+  <= 5 => Symbols.battery_0_bar,
+  <= 20 => Symbols.battery_1_bar,
+  <= 35 => Symbols.battery_2_bar,
+  <= 50 => Symbols.battery_3_bar,
+  <= 65 => Symbols.battery_4_bar,
+  <= 80 => Symbols.battery_5_bar,
+  <= 95 => Symbols.battery_6_bar,
+  _ => Symbols.battery_full,
 };
 
 IconData _deviceIcon(String type) => switch (type) {
-  "native" => Icons.devices,
-  "network" => Icons.wifi,
-  "BLE" || "bonded" || "bluetooth" => Icons.bluetooth,
-  _ => Icons.device_unknown,
+  "native" => Symbols.devices,
+  "network" => Symbols.wifi,
+  "BLE" || "bonded" || "bluetooth" => Symbols.bluetooth,
+  _ => Symbols.device_unknown,
 };

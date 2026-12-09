@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ClearSelectionButton extends StatelessWidget {
@@ -18,7 +19,7 @@ class ClearSelectionButton extends StatelessWidget {
     return IconButton(
       tooltip: "Clear selection",
       onPressed: onPressed,
-      icon: const Icon(Icons.close),
+      icon: const Icon(Symbols.close),
     );
   }
 }

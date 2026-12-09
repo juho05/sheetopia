@@ -9,7 +9,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -210,7 +210,7 @@ class _EditScorePreviewState extends State<EditScorePreview> {
                               Colors.black.withAlpha(100),
                             ),
                           ),
-                          icon: const Icon(CupertinoIcons.share),
+                          icon: const Icon(Symbols.ios_share),
                         )
                       : Platform.isAndroid
                       ? MenuAnchor(
@@ -231,21 +231,21 @@ class _EditScorePreviewState extends State<EditScorePreview> {
                                     controller.open();
                                   }
                                 },
-                                icon: const Icon(Icons.share),
+                                icon: const Icon(Symbols.share),
                               ),
                           menuChildren: [
                             MenuItemButton(
                               onPressed: () {
                                 share();
                               },
-                              trailingIcon: const Icon(Icons.share),
+                              trailingIcon: const Icon(Symbols.share),
                               child: const Text("Share"),
                             ),
                             MenuItemButton(
                               onPressed: () {
                                 save();
                               },
-                              trailingIcon: const Icon(Icons.save_alt),
+                              trailingIcon: const Icon(Symbols.save_alt),
                               child: const Text("Export"),
                             ),
                           ],
@@ -254,7 +254,7 @@ class _EditScorePreviewState extends State<EditScorePreview> {
                           onPressed: () {
                             save();
                           },
-                          icon: const Icon(Icons.save_alt),
+                          icon: const Icon(Symbols.save_alt),
                           color: Colors.white,
                           iconSize: 20,
                           padding: const EdgeInsets.all(8),
@@ -278,7 +278,7 @@ class _EditScorePreviewState extends State<EditScorePreview> {
                 padding: const EdgeInsets.all(8.0),
                 child: FilledButton.icon(
                   onPressed: () => _changeFile(viewModel),
-                  icon: const Icon(Icons.edit),
+                  icon: const Icon(Symbols.swap_horiz),
                   label: const Text("Change"),
                 ),
               ),
@@ -299,7 +299,7 @@ class _EditScorePreviewState extends State<EditScorePreview> {
                 child: FilledButton.icon(
                   onPressed: () =>
                       context.go('/scores/${widget.score.id}/edit/annotate'),
-                  icon: const Icon(Icons.draw),
+                  icon: const Icon(Symbols.draw),
                   label: const Text("Annotate"),
                 ),
               ),

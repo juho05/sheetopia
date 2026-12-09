@@ -7,6 +7,7 @@
  */
 
 import 'package:flutter/services.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/ui/common/sheetopia_dialog.dart';
 
@@ -116,7 +117,7 @@ class _SourceLinkDialogState extends State<SourceLinkDialog> {
                   suffixIcon: _controller.text.isEmpty
                       ? null
                       : IconButton(
-                          icon: const Icon(Icons.clear),
+                          icon: const Icon(Symbols.close),
                           tooltip: "Clear",
                           onPressed: _controller.clear,
                         ),

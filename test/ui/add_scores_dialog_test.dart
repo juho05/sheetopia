@@ -8,6 +8,7 @@
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -117,12 +118,12 @@ void main() {
     await insertScore("b", title: "Fugue");
 
     await openDialog(tester);
-    await tester.tap(find.byIcon(Icons.select_all));
+    await tester.tap(find.byIcon(Symbols.select_all));
     await tester.pump(const Duration(seconds: 5));
 
     expect(find.text("2 selected"), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.deselect));
+    await tester.tap(find.byIcon(Symbols.deselect));
     await tester.pump(const Duration(seconds: 5));
 
     expect(find.text("Add scores"), findsOneWidget);

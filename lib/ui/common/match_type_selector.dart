@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/data/repositories/scores/filter_match_type.dart';
 
@@ -52,7 +53,7 @@ class MatchTypeSelector extends StatelessWidget {
           spacing: 2,
           children: [
             Text(_label(value), style: theme.textTheme.labelLarge),
-            const Icon(Icons.arrow_drop_down, size: 20),
+            const Icon(Symbols.arrow_drop_down, size: 20),
           ],
         ),
       ),

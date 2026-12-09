@@ -168,7 +168,7 @@ void main() {
   }
 
   Future<void> openBulkMenu(WidgetTester tester, String option) async {
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await settle(tester);
     await tester.tap(find.text(option));
     await settle(tester);

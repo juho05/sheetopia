@@ -9,6 +9,7 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -156,7 +157,7 @@ void main() {
     final warmup = await repo.createCategory("Warmup");
 
     await pumpDialog(tester);
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Rename"));
     await tester.pumpAndSettle();
@@ -174,7 +175,7 @@ void main() {
     await createExercise("Chromatic", warmup.id);
 
     await pumpDialog(tester);
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byIcon(Symbols.more_vert));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Delete"));
     await tester.pumpAndSettle();
@@ -196,7 +197,7 @@ void main() {
     await repo.createCategory("Etudes");
 
     await pumpDialog(tester);
-    final handle = find.byIcon(Icons.drag_handle).last;
+    final handle = find.byIcon(Symbols.drag_handle).last;
     final gesture = await tester.startGesture(tester.getCenter(handle));
     await tester.pump(const Duration(milliseconds: 100));
     for (var i = 0; i < 5; i++) {

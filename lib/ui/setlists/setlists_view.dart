@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -234,7 +235,7 @@ class _SetlistsViewState extends State<SetlistsView> {
             ),
             FilledButton.icon(
               onPressed: _create,
-              icon: const Icon(Icons.add),
+              icon: const Icon(Symbols.add),
               label: const Text("Create setlist"),
             ),
           ],
@@ -304,7 +305,7 @@ class _SetlistTile extends StatelessWidget {
     );
     return RoundedListTile(
       leading: SelectableTileIcon(
-        icon: Icons.queue_music,
+        icon: Symbols.queue_music,
         selecting: selecting,
         selected: selected,
       ),
@@ -321,17 +322,17 @@ class _SetlistTile extends StatelessWidget {
           : MenuButton(
               options: [
                 ContextMenuOption(
-                  icon: Icons.edit,
+                  icon: Symbols.edit,
                   title: "Rename",
                   onSelected: (_) => onRename(),
                 ),
                 ContextMenuOption(
-                  icon: Icons.content_copy,
+                  icon: Symbols.content_copy,
                   title: "Duplicate",
                   onSelected: (_) => onDuplicate(),
                 ),
                 ContextMenuOption(
-                  icon: Icons.delete,
+                  icon: Symbols.delete,
                   title: "Delete",
                   onSelected: (_) => onDelete(),
                 ),

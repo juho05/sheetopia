@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -117,8 +118,8 @@ void main() {
     await pumpCell(tester, score(title: "Short"), selecting: true);
 
     expect(find.byType(SelectionCheckBadge), findsOneWidget);
-    expect(find.byIcon(Icons.check), findsNothing);
-    expect(find.byIcon(Icons.edit), findsNothing);
+    expect(find.byIcon(Symbols.check), findsNothing);
+    expect(find.byIcon(Symbols.edit), findsNothing);
   });
 
   testWidgets("a selected cell is checked and highlighted", (tester) async {
@@ -129,7 +130,7 @@ void main() {
       selected: true,
     );
 
-    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(find.byIcon(Symbols.check), findsOneWidget);
     final context = tester.element(find.byType(ScoreGridCell));
     final material = tester.widget<Material>(
       find.descendant(
@@ -144,7 +145,7 @@ void main() {
     await pumpCell(tester, score(title: "Short"));
 
     expect(find.byType(SelectionCheckBadge), findsNothing);
-    expect(find.byIcon(Icons.edit), findsOneWidget);
+    expect(find.byIcon(Symbols.edit), findsOneWidget);
   });
 
   testWidgets("a long title lays out inside the fixed cell size", (
