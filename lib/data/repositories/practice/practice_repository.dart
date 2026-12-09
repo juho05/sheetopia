@@ -1361,7 +1361,7 @@ class PracticeRepository {
     }
   }
 
-  Future<String?> duplicateRoutine(String routineId) async {
+  Future<String?> duplicateRoutine(String routineId, {String? name}) async {
     final source = await _db.managers.practiceRoutinesTable
         .filter((f) => f.id(routineId))
         .getSingleOrNull();
@@ -1372,7 +1372,7 @@ class PracticeRepository {
       await _db.managers.practiceRoutinesTable.create(
         (o) => o(
           id: copyId,
-          name: "${source.name} (copy)",
+          name: name ?? "${source.name} (copy)",
           description: Value(source.description),
           updatedAt: Value(DateTime.now().toUtc()),
         ),

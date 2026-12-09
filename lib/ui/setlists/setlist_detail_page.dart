@@ -14,7 +14,7 @@ import 'package:sheetopia/ui/home/score_grid_cell.dart';
 import 'package:sheetopia/ui/home/thumbnail.dart';
 import 'package:sheetopia/ui/setlists/add_scores_dialog.dart';
 import 'package:sheetopia/ui/setlists/setlist_detail_viewmodel.dart';
-import 'package:sheetopia/ui/setlists/setlist_name_dialog.dart';
+import 'package:sheetopia/ui/common/name_dialog.dart';
 
 class SetlistDetailPage extends StatefulWidget {
   static const int _thumbnailHeight = 60;
@@ -57,7 +57,7 @@ class _SetlistDetailPageState extends State<SetlistDetailPage> {
   Future<void> _rename() async {
     final setlist = _viewModel.setlist;
     if (setlist == null) return;
-    final name = await SetlistNameDialog.show(
+    final name = await NameDialog.show(
       context,
       title: "Rename setlist",
       confirmLabel: "Rename",

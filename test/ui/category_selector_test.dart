@@ -18,7 +18,7 @@ import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/common/rounded_list_tile.dart';
-import 'package:sheetopia/ui/practice/category_name_dialog.dart';
+import 'package:sheetopia/ui/common/name_dialog.dart';
 import 'package:sheetopia/ui/practice/category_selector.dart';
 
 void main() {
@@ -256,7 +256,7 @@ void main() {
 
     await tester.tap(
       find.descendant(
-        of: find.byType(CategoryNameDialog),
+        of: find.byType(NameDialog),
         matching: find.widgetWithText(FilledButton, "Create"),
       ),
     );

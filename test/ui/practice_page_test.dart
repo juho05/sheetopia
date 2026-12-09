@@ -20,6 +20,7 @@ import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/common/filter_button.dart';
+import 'package:sheetopia/ui/common/name_dialog.dart';
 import 'package:sheetopia/ui/practice/edit_routine_page.dart';
 import 'package:sheetopia/ui/practice/practice_page.dart';
 import 'package:sheetopia/ui/practice/practice_routines_viewmodel.dart';
@@ -255,9 +256,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text("Duplicate"));
     await tester.pumpAndSettle();
+    expect(find.text("Duplicate routine"), findsOneWidget);
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(NameDialog),
+        matching: find.byType(TextField),
+      ),
+      "Evening",
+    );
+    await tester.tap(find.widgetWithText(FilledButton, "Duplicate"));
+    await tester.pumpAndSettle();
 
     expect(find.text("Morning"), findsOneWidget);
-    expect(find.text("Morning (copy)"), findsOneWidget);
+    expect(find.text("Evening"), findsOneWidget);
     expect(find.text("2 routines"), findsOneWidget);
   });
 

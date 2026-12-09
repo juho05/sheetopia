@@ -17,7 +17,7 @@ import 'package:sheetopia/ui/common/rounded_list_tile.dart';
 import 'package:sheetopia/ui/common/search_input.dart';
 import 'package:sheetopia/ui/common/sheetopia_dialog.dart';
 import 'package:sheetopia/ui/common/surface.dart';
-import 'package:sheetopia/ui/practice/category_name_dialog.dart';
+import 'package:sheetopia/ui/common/name_dialog.dart';
 import 'package:sheetopia/ui/practice/category_selector_viewmodel.dart';
 
 typedef CategoryChoice = ({ExerciseCategory? category});
@@ -169,12 +169,13 @@ class _SelectCategoryDialogState extends State<SelectCategoryDialog> {
   }
 
   Future<void> _create() async {
-    final name = await CategoryNameDialog.show(
+    final name = await NameDialog.show(
       context,
       title: "Create category",
       confirmLabel: "Create",
       initialName: _viewModel.filter.trim(),
-      isTaken: _viewModel.nameTaken,
+      validate: (name) =>
+          _viewModel.nameTaken(name) ? "This category already exists" : null,
     );
     if (name == null) return;
     final category = await _viewModel.create(name);

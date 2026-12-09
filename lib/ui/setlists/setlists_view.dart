@@ -18,7 +18,7 @@ import 'package:sheetopia/ui/common/search_input.dart';
 import 'package:sheetopia/ui/common/selection/selectable_tile_icon.dart';
 import 'package:sheetopia/ui/common/selection/selection_gestures.dart';
 import 'package:sheetopia/ui/common/selection/selection_shortcuts.dart';
-import 'package:sheetopia/ui/setlists/setlist_name_dialog.dart';
+import 'package:sheetopia/ui/common/name_dialog.dart';
 import 'package:sheetopia/ui/setlists/setlists_viewmodel.dart';
 
 class SetlistsView extends StatefulWidget {
@@ -77,7 +77,7 @@ class _SetlistsViewState extends State<SetlistsView> {
 
   Future<void> _create() async {
     final repo = context.read<SetlistsRepository>();
-    final name = await SetlistNameDialog.show(
+    final name = await NameDialog.show(
       context,
       title: "New setlist",
       confirmLabel: "Create",
@@ -87,7 +87,7 @@ class _SetlistsViewState extends State<SetlistsView> {
   }
 
   Future<void> _rename(Setlist setlist) async {
-    final name = await SetlistNameDialog.show(
+    final name = await NameDialog.show(
       context,
       title: "Rename setlist",
       confirmLabel: "Rename",
@@ -98,7 +98,7 @@ class _SetlistsViewState extends State<SetlistsView> {
   }
 
   Future<void> _duplicate(Setlist setlist) async {
-    final name = await SetlistNameDialog.show(
+    final name = await NameDialog.show(
       context,
       title: "Duplicate setlist",
       confirmLabel: "Duplicate",

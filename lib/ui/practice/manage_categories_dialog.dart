@@ -16,7 +16,7 @@ import 'package:sheetopia/ui/common/confirmation.dart';
 import 'package:sheetopia/ui/common/menu_button.dart';
 import 'package:sheetopia/ui/common/rounded_list_tile.dart';
 import 'package:sheetopia/ui/common/sheetopia_dialog.dart';
-import 'package:sheetopia/ui/practice/category_name_dialog.dart';
+import 'package:sheetopia/ui/common/name_dialog.dart';
 import 'package:sheetopia/ui/practice/manage_categories_viewmodel.dart';
 
 class ManageCategoriesDialog extends StatefulWidget {
@@ -43,24 +43,27 @@ class _ManageCategoriesDialogState extends State<ManageCategoriesDialog> {
   late final ManageCategoriesViewModel _viewModel = widget.viewModel;
 
   Future<void> _create() async {
-    final name = await CategoryNameDialog.show(
+    final name = await NameDialog.show(
       context,
       title: "Create category",
       confirmLabel: "Create",
-      isTaken: (name) => _viewModel.nameTaken(name),
+      validate: (name) =>
+          _viewModel.nameTaken(name) ? "This category already exists" : null,
     );
     if (name == null) return;
     await _viewModel.create(name);
   }
 
   Future<void> _rename(CategoryEntry entry) async {
-    final name = await CategoryNameDialog.show(
+    final name = await NameDialog.show(
       context,
       title: "Rename category",
       confirmLabel: "Rename",
       initialName: entry.category.name,
-      isTaken: (name) =>
-          _viewModel.nameTaken(name, exceptId: entry.category.id),
+      validate: (name) =>
+          _viewModel.nameTaken(name, exceptId: entry.category.id)
+          ? "This category already exists"
+          : null,
     );
     if (name == null || name == entry.category.name) return;
     await _viewModel.rename(entry.category.id, name);

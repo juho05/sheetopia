@@ -9,17 +9,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/ui/common/sheetopia_dialog.dart';
 
-class CategoryNameDialog extends StatefulWidget {
+class NameDialog extends StatefulWidget {
   final String title;
   final String confirmLabel;
   final String initialName;
-  final bool Function(String name) isTaken;
+  final String? Function(String name)? validate;
 
-  const CategoryNameDialog._({
+  const NameDialog._({
     required this.title,
     required this.confirmLabel,
     required this.initialName,
-    required this.isTaken,
+    this.validate,
   });
 
   static Future<String?> show(
@@ -27,24 +27,24 @@ class CategoryNameDialog extends StatefulWidget {
     required String title,
     required String confirmLabel,
     String initialName = "",
-    required bool Function(String name) isTaken,
+    String? Function(String name)? validate,
   }) {
     return showSheetopiaDialog<String>(
       context: context,
-      builder: (context) => CategoryNameDialog._(
+      builder: (context) => NameDialog._(
         title: title,
         confirmLabel: confirmLabel,
         initialName: initialName,
-        isTaken: isTaken,
+        validate: validate,
       ),
     );
   }
 
   @override
-  State<CategoryNameDialog> createState() => _CategoryNameDialogState();
+  State<NameDialog> createState() => _NameDialogState();
 }
 
-class _CategoryNameDialogState extends State<CategoryNameDialog> {
+class _NameDialogState extends State<NameDialog> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.initialName,
   );
@@ -59,7 +59,9 @@ class _CategoryNameDialogState extends State<CategoryNameDialog> {
 
   String get _name => _controller.text.trim();
 
-  bool get _valid => _name.isNotEmpty && !widget.isTaken(_name);
+  String? get _error => widget.validate?.call(_name);
+
+  bool get _valid => _name.isNotEmpty && _error == null;
 
   void _submit() {
     if (!_valid) return;
@@ -92,9 +94,7 @@ class _CategoryNameDialogState extends State<CategoryNameDialog> {
             decoration: InputDecoration(
               border: const OutlineInputBorder(),
               labelText: "Name",
-              errorText: widget.isTaken(_name)
-                  ? "This category already exists"
-                  : null,
+              errorText: _error,
             ),
           ),
           Row(

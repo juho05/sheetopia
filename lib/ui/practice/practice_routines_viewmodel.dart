@@ -159,7 +159,8 @@ class PracticeRoutinesViewModel extends ChangeNotifier with FilterViewModel {
   @override
   void clearOwnFilters() => _filterInstrument = "";
 
-  Future<void> duplicate(String routineId) => _repo.duplicateRoutine(routineId);
+  Future<void> duplicate(String routineId, String name) =>
+      _repo.duplicateRoutine(routineId, name: name);
 
   Future<void> delete(String routineId) => _repo.deleteRoutine(routineId);
 

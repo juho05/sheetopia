@@ -33,7 +33,7 @@ import 'package:sheetopia/ui/practice/import_exercise_scores_choice_dialog.dart'
 import 'package:sheetopia/ui/practice/practice_page.dart';
 import 'package:sheetopia/ui/practice/practice_routines_viewmodel.dart';
 import 'package:sheetopia/ui/setlists/bulk_edit/setlists_bulk_edit_menu.dart';
-import 'package:sheetopia/ui/setlists/setlist_name_dialog.dart';
+import 'package:sheetopia/ui/common/name_dialog.dart';
 import 'package:sheetopia/ui/setlists/setlists_view.dart';
 import 'package:sheetopia/ui/setlists/setlists_viewmodel.dart';
 import 'package:sheetopia/upgrade_messages.dart';
@@ -104,7 +104,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _createSetlist(BuildContext context) async {
     final repo = context.read<SetlistsRepository>();
-    final name = await SetlistNameDialog.show(
+    final name = await NameDialog.show(
       context,
       title: "New setlist",
       confirmLabel: "Create",

@@ -12,6 +12,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:sheetopia/data/repositories/practice/practice_routine.dart';
 import 'package:sheetopia/ui/common/filter_button.dart';
 import 'package:sheetopia/ui/common/menu_button.dart';
+import 'package:sheetopia/ui/common/name_dialog.dart';
 import 'package:sheetopia/ui/common/rounded_list_tile.dart';
 import 'package:sheetopia/ui/common/rounded_tile_icon.dart';
 import 'package:sheetopia/ui/common/search_input.dart';
@@ -245,13 +246,24 @@ class _PracticePageState extends State<PracticePage> {
                       widget.onRoutinesSelected != null
                   ? _selectRangeTo
                   : null,
-              onDuplicate: () => _viewModel.duplicate(routines[index].id),
+              onDuplicate: () => _duplicate(routines[index]),
               onDelete: () => _delete(routines[index]),
             ),
           ),
         const SliverToBoxAdapter(child: SizedBox(height: _fabPadding)),
       ],
     );
+  }
+
+  Future<void> _duplicate(PracticeRoutine routine) async {
+    final name = await NameDialog.show(
+      context,
+      title: "Duplicate routine",
+      confirmLabel: "Duplicate",
+      initialName: "${routine.name} (copy)",
+    );
+    if (name == null) return;
+    await _viewModel.duplicate(routine.id, name);
   }
 
   Future<void> _delete(PracticeRoutine routine) async {
