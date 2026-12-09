@@ -178,6 +178,45 @@ class SetlistsRepository {
     _updatedSetlistIds.add((changed: {id}, needsUpload: true));
   }
 
+  Future<String?> duplicateSetlist(String id, {String? name}) async {
+    final source = await _db.managers.setlistsTable
+        .filter((f) => f.id(id))
+        .getSingleOrNull();
+    if (source == null) return null;
+
+    final copyId = _db.newId();
+    await _db.transaction(() async {
+      await _db.managers.setlistsTable.create(
+        (o) => o(
+          id: copyId,
+          name: name ?? "${source.name} (copy)",
+          updatedAt: Value(DateTime.now().toUtc()),
+        ),
+      );
+      final query = _db.select(_db.setlistEntriesTable)
+        ..where((t) => t.setlist.equals(id))
+        ..orderBy([(t) => OrderingTerm.asc(t.position)]);
+      final entries = await query.get();
+      if (entries.isEmpty) return;
+      await _db.managers.setlistEntriesTable.bulkCreate(
+        (o) => entries.indexed.map(
+          (e) => o(setlist: copyId, score: e.$2.score, position: e.$1),
+        ),
+      );
+    });
+    _updatedSetlistIds.add((changed: {copyId}, needsUpload: true));
+    return copyId;
+  }
+
+  Future<List<String>> duplicateSetlists(Iterable<String> ids) async {
+    final copyIds = <String>[];
+    for (final id in ids) {
+      final copyId = await duplicateSetlist(id);
+      if (copyId != null) copyIds.add(copyId);
+    }
+    return copyIds;
+  }
+
   Future<void> deleteSetlist(String id) => deleteSetlists({id});
 
   Future<void> deleteSetlists(Set<String> ids) async {

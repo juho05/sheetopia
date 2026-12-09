@@ -56,6 +56,9 @@ class SetlistsViewModel extends ChangeNotifier {
 
   Future<void> rename(String id, String name) => _repo.renameSetlist(id, name);
 
+  Future<void> duplicate(String id, String name) =>
+      _repo.duplicateSetlist(id, name: name);
+
   Future<void> delete(String id) => _repo.deleteSetlist(id);
 
   @override

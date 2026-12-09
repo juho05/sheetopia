@@ -97,6 +97,17 @@ class _SetlistsViewState extends State<SetlistsView> {
     await _viewModel.rename(setlist.id, name);
   }
 
+  Future<void> _duplicate(Setlist setlist) async {
+    final name = await SetlistNameDialog.show(
+      context,
+      title: "Duplicate setlist",
+      confirmLabel: "Duplicate",
+      initialName: "${setlist.name} (copy)",
+    );
+    if (name == null) return;
+    await _viewModel.duplicate(setlist.id, name);
+  }
+
   Future<void> _delete(Setlist setlist) async {
     final confirmed = await ConfirmationDialog.showCancel(
       context,
@@ -250,6 +261,7 @@ class _SetlistsViewState extends State<SetlistsView> {
               ? _selectRangeTo
               : null,
           onRename: () => _rename(setlist),
+          onDuplicate: () => _duplicate(setlist),
           onDelete: () => _delete(setlist),
         );
       },
@@ -265,6 +277,7 @@ class _SetlistTile extends StatelessWidget {
   final void Function(Setlist setlist)? onSelectionStart;
   final void Function(Setlist setlist)? onRangeSelect;
   final void Function() onRename;
+  final void Function() onDuplicate;
   final void Function() onDelete;
 
   const _SetlistTile({
@@ -273,6 +286,7 @@ class _SetlistTile extends StatelessWidget {
     required this.selected,
     required this.onToggle,
     required this.onRename,
+    required this.onDuplicate,
     required this.onDelete,
     this.onSelectionStart,
     this.onRangeSelect,
@@ -310,6 +324,11 @@ class _SetlistTile extends StatelessWidget {
                   icon: Icons.edit,
                   title: "Rename",
                   onSelected: (_) => onRename(),
+                ),
+                ContextMenuOption(
+                  icon: Icons.content_copy,
+                  title: "Duplicate",
+                  onSelected: (_) => onDuplicate(),
                 ),
                 ContextMenuOption(
                   icon: Icons.delete,

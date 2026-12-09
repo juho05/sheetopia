@@ -31,6 +31,12 @@ class SetlistsBulkEditMenu extends StatefulWidget {
 class _SetlistsBulkEditMenuState extends State<SetlistsBulkEditMenu> {
   late final SetlistsRepository _repo = context.read();
 
+  Future<void> _duplicate() async {
+    final copies = await _repo.duplicateSetlists(widget.selectedSetlistIds);
+    final count = copies.length;
+    Toast.show("Duplicated $count ${count == 1 ? "setlist" : "setlists"}");
+  }
+
   Future<void> _delete() async {
     final count = widget.selectedSetlistIds.length;
     final setlists = count == 1 ? "setlist" : "setlists";
@@ -51,6 +57,11 @@ class _SetlistsBulkEditMenuState extends State<SetlistsBulkEditMenu> {
   Widget build(BuildContext context) {
     return MenuButton(
       options: [
+        ContextMenuOption(
+          title: "Duplicate",
+          icon: Symbols.content_copy,
+          onSelected: (_) => _duplicate(),
+        ),
         ContextMenuOption(
           title: "Delete",
           icon: Symbols.delete,
