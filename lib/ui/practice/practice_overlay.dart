@@ -389,32 +389,35 @@ class _PracticeRecoveryOverlayState extends State<PracticeRecoveryOverlay> {
           "$leftAt. Which time counts?",
           style: theme.textTheme.bodyMedium?.copyWith(height: 1.4),
         ),
-        ...buildChoiceTiles([
-          ChoiceOption(
-            value: PracticeRecoveryChoice.untilLeft,
-            title: "Count $counted",
-            subtitle:
-                "Only the time until the app was last open. "
-                "The stopwatch waits to be resumed.",
-            leading: const Icon(Symbols.history),
-          ),
-          ChoiceOption(
-            value: PracticeRecoveryChoice.untilNow,
-            title: "Count ${formatStopwatch(_untilNow)}",
-            subtitle:
-                "The time until now, as if practicing never stopped. "
-                "The stopwatch keeps running.",
-            leading: const Icon(Symbols.timer),
-          ),
-          ChoiceOption(
-            value: PracticeRecoveryChoice.discard,
-            title: "Drop this run",
-            subtitle:
-                "Everything since the stopwatch was last started is dropped. "
-                "Earlier practice of $exerciseName stays.",
-            leading: const Icon(Symbols.delete),
-          ),
-        ], onChoice),
+        ChoiceTiles(
+          options: [
+            ChoiceOption(
+              value: PracticeRecoveryChoice.untilLeft,
+              title: "Count $counted",
+              subtitle:
+                  "Only the time until the app was last open. "
+                  "The stopwatch waits to be resumed.",
+              leading: const Icon(Symbols.history),
+            ),
+            ChoiceOption(
+              value: PracticeRecoveryChoice.untilNow,
+              title: "Count ${formatStopwatch(_untilNow)}",
+              subtitle:
+                  "The time until now, as if practicing never stopped. "
+                  "The stopwatch keeps running.",
+              leading: const Icon(Symbols.timer),
+            ),
+            ChoiceOption(
+              value: PracticeRecoveryChoice.discard,
+              title: "Drop this run",
+              subtitle:
+                  "Everything since the stopwatch was last started is dropped. "
+                  "Earlier practice of $exerciseName stays.",
+              leading: const Icon(Symbols.delete),
+            ),
+          ],
+          onSelected: onChoice,
+        ),
       ],
       actions: const [],
     );

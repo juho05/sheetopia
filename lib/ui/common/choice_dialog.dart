@@ -24,28 +24,37 @@ class ChoiceOption<T> {
   });
 }
 
-/// Renders one tile per option, without any dialog chrome, so the same
-/// options can be embedded in a non-dialog surface (e.g. a blocking overlay).
-List<Widget> buildChoiceTiles<T>(
-  List<ChoiceOption<T>> options,
-  void Function(T value) onSelected,
-) {
-  const optionHeight = 72.0;
-  const optionHeightWithSubtitle = 96.0;
-  return [
-    for (final option in options)
-      RoundedListTile(
-        title: option.title,
-        subtitle: option.subtitle == null ? null : Text(option.subtitle!),
-        subtitleMaxLines: 2,
-        tooltip: false,
-        height: option.subtitle == null
-            ? optionHeight
-            : optionHeightWithSubtitle,
-        leading: option.leading,
-        onTap: () => onSelected(option.value),
-      ),
-  ];
+class ChoiceTiles<T> extends StatelessWidget {
+  final List<ChoiceOption<T>> options;
+  final void Function(T value) onSelected;
+
+  const ChoiceTiles({
+    super.key,
+    required this.options,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitleSize = Theme.of(context).textTheme.bodySmall?.fontSize ?? 12;
+    final scale =
+        MediaQuery.textScalerOf(context).scale(subtitleSize) / subtitleSize;
+    return Column(
+      spacing: 2,
+      children: [
+        for (final option in options)
+          RoundedListTile(
+            title: option.title,
+            subtitle: option.subtitle == null ? null : Text(option.subtitle!),
+            subtitleMaxLines: 2,
+            tooltip: false,
+            height: (option.subtitle == null ? 55 : 70) * scale,
+            leading: option.leading,
+            onTap: () => onSelected(option.value),
+          ),
+      ],
+    );
+  }
 }
 
 class ChoiceDialog<T> extends StatelessWidget {
@@ -79,9 +88,14 @@ class ChoiceDialog<T> extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.headlineSmall,
           ),
-          ...buildChoiceTiles(options, (value) {
-            Navigator.pop(context, value);
-          }),
+          Flexible(
+            child: SingleChildScrollView(
+              child: ChoiceTiles(
+                options: options,
+                onSelected: (value) => Navigator.pop(context, value),
+              ),
+            ),
+          ),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
