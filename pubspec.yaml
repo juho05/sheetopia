@@ -5,7 +5,7 @@ publish_to: 'none'
 version: 0.8.0+4011
 
 environment:
-  sdk: ^3.12.0
+  sdk: ^3.14.0
 
 dependencies:
   cryptography_plus: ^3.0.0
@@ -36,7 +36,7 @@ dependencies:
   json_serializable: ^6.11.3
   path: ^1.9.1
   path_provider: ^2.1.5
-  pdfrx: ^2.2.17
+  pdfrx: ^3.7.0
   provider: ^6.1.5+1
   reactive_forms: ^18.2.0
   rxdart: ^0.28.0
