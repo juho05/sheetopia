@@ -106,7 +106,8 @@ mixin MetadataFormViewModel<T extends MetadataField> on ChangeNotifier {
   }) {
     _tags = SplayTreeSet.of(tags, Tag.compareByName);
     final control = form.control(formSource);
-    if (formValue(formSource) == (_source.name ?? "")) {
+    final known = _source.name ?? "";
+    if ((source ?? "") != known && formValue(formSource) == known) {
       control.updateValue(source ?? "", updateParent: false);
       form.updateValueAndValidity(emitEvent: false);
     }

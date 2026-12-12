@@ -209,6 +209,20 @@ void main() {
     expect((await repo.getScore("a"))!.source, "Henle");
   });
 
+  testWidgets("a trailing space in the source is kept after saving", (
+    tester,
+  ) async {
+    await repo.updateScoreSource("a", source: "IMSLP", sourceLink: "");
+    await pumpForm(tester);
+    final field = find.widgetWithText(TextField, "IMSLP");
+
+    await tester.enterText(field, "Henle ");
+    await settle(tester);
+
+    expect((await repo.getScore("a"))!.source, "Henle");
+    expect(find.widgetWithText(TextField, "Henle "), findsOneWidget);
+  });
+
   TextSelection selectionOf(WidgetTester tester, Finder field) =>
       tester.widget<TextField>(field).controller!.selection;
 
