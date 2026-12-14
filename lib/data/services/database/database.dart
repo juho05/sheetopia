@@ -38,6 +38,18 @@ import 'database.steps.dart';
 
 part 'database.g.dart';
 
+class DatabaseDowngradeException implements Exception {
+  final int from;
+  final int to;
+
+  const DatabaseDowngradeException({required this.from, required this.to});
+
+  @override
+  String toString() =>
+      "DatabaseDowngradeException: database schema version $from is newer "
+      "than the supported version $to";
+}
+
 @DriftDatabase(
   tables: [
     ScoresTable,
@@ -72,9 +84,26 @@ class Database extends _$Database {
   @override
   int get schemaVersion => 22;
 
+  DatabaseDowngradeException? _downgrade;
+
+  Future<void> open() async {
+    try {
+      await customSelect("SELECT 1").get();
+    } catch (_, st) {
+      // drift forwards migration errors from its isolate as strings
+      if (_downgrade case final downgrade?) {
+        Error.throwWithStackTrace(downgrade, st);
+      }
+      rethrow;
+    }
+  }
+
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (m, from, to) async {
+      if (from > to) {
+        throw _downgrade = DatabaseDowngradeException(from: from, to: to);
+      }
       await customStatement("PRAGMA foreign_keys = OFF");
       await transaction(
         () async => m.runMigrationSteps(

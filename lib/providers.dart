@@ -31,6 +31,7 @@ Future<List<SingleChildWidget>> createProviders({
   required LogRepository logRepository,
 }) async {
   final database = Database();
+  await database.open();
 
   await logRepository.enablePersistence(database);
 

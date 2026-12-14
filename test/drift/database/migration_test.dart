@@ -1,6 +1,9 @@
 // dart format width=80
 // ignore_for_file: unused_local_variable, unused_import
+import 'dart:io';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
 import 'package:drift_dev/api/migrations_native.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -188,4 +191,24 @@ void main() {
       );
     },
   );
+
+  test('opening a database from a newer app version fails', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final db = Database(
+      NativeDatabase.createInBackground(
+        File("${dir.path}/db.sqlite"),
+        setup: (raw) => raw.execute("PRAGMA user_version = 1000"),
+      ),
+    );
+    addTearDown(db.close);
+    await expectLater(
+      db.open(),
+      throwsA(
+        isA<DatabaseDowngradeException>()
+            .having((e) => e.from, 'from', 1000)
+            .having((e) => e.to, 'to', db.schemaVersion),
+      ),
+    );
+  });
 }

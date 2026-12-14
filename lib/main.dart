@@ -11,13 +11,14 @@ import 'dart:io';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_sharing_intent/flutter_sharing_intent.dart';
 import 'package:flutter_sharing_intent/model/sharing_file.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:predictive_transition/predictive_transition.dart';
 import 'package:provider/provider.dart';
+import 'package:provider/single_child_widget.dart';
 import 'package:sheetopia/data/repositories/logger/log.dart';
 import 'package:sheetopia/data/repositories/logger/log_repository.dart';
 import 'package:sheetopia/data/repositories/practice/practice_repository.dart';
@@ -27,6 +28,7 @@ import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/providers.dart';
 import 'package:sheetopia/routing/practice_resume.dart';
 import 'package:sheetopia/routing/router.dart';
+import 'package:sheetopia/startup_error.dart';
 import 'package:sheetopia/ui/common/choice_dialog.dart';
 import 'package:sheetopia/ui/common/toast.dart';
 import 'package:sheetopia/ui/practice/import_exercise_scores_choice_dialog.dart';
@@ -75,9 +77,24 @@ Future<void> main() async {
   markFullScreenReady();
   await pdfrxFlutterInitialize();
 
+  final List<SingleChildWidget> providers;
+  try {
+    providers = await createProviders(logRepository: logRepository);
+  } catch (e, st) {
+    Log.error("Failed to start the app", e: e, st: st);
+    runApp(
+      StartupErrorApp(
+        error: e,
+        theme: _AppState._theme(Brightness.light),
+        darkTheme: _AppState._theme(Brightness.dark),
+      ),
+    );
+    return;
+  }
+
   runApp(
     MultiProvider(
-      providers: await createProviders(logRepository: logRepository),
+      providers: providers,
       builder: (context, _) {
         return const App();
       },
@@ -101,11 +118,9 @@ class _AppState extends State<App> {
     },
   );
 
-  // bundled so that text, especially italics, renders identically on all
-  // platforms instead of falling back to the very slanted Apple system italic
   static const _fontFamily = "Roboto";
 
-  // only holds the music accidentals, which Roboto lacks
+  // for music accidentals
   static const _fontFamilyFallback = ["NotoSansSymbols"];
 
   static ThemeData _theme(Brightness brightness) {
