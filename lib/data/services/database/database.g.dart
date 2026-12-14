@@ -8994,6 +8994,278 @@ class DeletedPracticeRecordsTableCompanion
   }
 }
 
+class $ScoreBookmarksTableTable extends ScoreBookmarksTable
+    with TableInfo<$ScoreBookmarksTableTable, ScoreBookmarksTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ScoreBookmarksTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _scoreMeta = const VerificationMeta('score');
+  @override
+  late final GeneratedColumn<String> score = GeneratedColumn<String>(
+    'score',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES scores (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _pageMeta = const VerificationMeta('page');
+  @override
+  late final GeneratedColumn<int> page = GeneratedColumn<int>(
+    'page',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [score, page, label];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'score_bookmarks';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ScoreBookmarksTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('score')) {
+      context.handle(
+        _scoreMeta,
+        score.isAcceptableOrUnknown(data['score']!, _scoreMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_scoreMeta);
+    }
+    if (data.containsKey('page')) {
+      context.handle(
+        _pageMeta,
+        page.isAcceptableOrUnknown(data['page']!, _pageMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pageMeta);
+    }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {score, page};
+  @override
+  ScoreBookmarksTableData map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ScoreBookmarksTableData(
+      score: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}score'],
+      )!,
+      page: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}page'],
+      )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      ),
+    );
+  }
+
+  @override
+  $ScoreBookmarksTableTable createAlias(String alias) {
+    return $ScoreBookmarksTableTable(attachedDatabase, alias);
+  }
+}
+
+class ScoreBookmarksTableData extends DataClass
+    implements Insertable<ScoreBookmarksTableData> {
+  final String score;
+  final int page;
+  final String? label;
+  const ScoreBookmarksTableData({
+    required this.score,
+    required this.page,
+    this.label,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['score'] = Variable<String>(score);
+    map['page'] = Variable<int>(page);
+    if (!nullToAbsent || label != null) {
+      map['label'] = Variable<String>(label);
+    }
+    return map;
+  }
+
+  ScoreBookmarksTableCompanion toCompanion(bool nullToAbsent) {
+    return ScoreBookmarksTableCompanion(
+      score: Value(score),
+      page: Value(page),
+      label: label == null && nullToAbsent
+          ? const Value.absent()
+          : Value(label),
+    );
+  }
+
+  factory ScoreBookmarksTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ScoreBookmarksTableData(
+      score: serializer.fromJson<String>(json['score']),
+      page: serializer.fromJson<int>(json['page']),
+      label: serializer.fromJson<String?>(json['label']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'score': serializer.toJson<String>(score),
+      'page': serializer.toJson<int>(page),
+      'label': serializer.toJson<String?>(label),
+    };
+  }
+
+  ScoreBookmarksTableData copyWith({
+    String? score,
+    int? page,
+    Value<String?> label = const Value.absent(),
+  }) => ScoreBookmarksTableData(
+    score: score ?? this.score,
+    page: page ?? this.page,
+    label: label.present ? label.value : this.label,
+  );
+  ScoreBookmarksTableData copyWithCompanion(ScoreBookmarksTableCompanion data) {
+    return ScoreBookmarksTableData(
+      score: data.score.present ? data.score.value : this.score,
+      page: data.page.present ? data.page.value : this.page,
+      label: data.label.present ? data.label.value : this.label,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ScoreBookmarksTableData(')
+          ..write('score: $score, ')
+          ..write('page: $page, ')
+          ..write('label: $label')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(score, page, label);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ScoreBookmarksTableData &&
+          other.score == this.score &&
+          other.page == this.page &&
+          other.label == this.label);
+}
+
+class ScoreBookmarksTableCompanion
+    extends UpdateCompanion<ScoreBookmarksTableData> {
+  final Value<String> score;
+  final Value<int> page;
+  final Value<String?> label;
+  final Value<int> rowid;
+  const ScoreBookmarksTableCompanion({
+    this.score = const Value.absent(),
+    this.page = const Value.absent(),
+    this.label = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ScoreBookmarksTableCompanion.insert({
+    required String score,
+    required int page,
+    this.label = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : score = Value(score),
+       page = Value(page);
+  static Insertable<ScoreBookmarksTableData> custom({
+    Expression<String>? score,
+    Expression<int>? page,
+    Expression<String>? label,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (score != null) 'score': score,
+      if (page != null) 'page': page,
+      if (label != null) 'label': label,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ScoreBookmarksTableCompanion copyWith({
+    Value<String>? score,
+    Value<int>? page,
+    Value<String?>? label,
+    Value<int>? rowid,
+  }) {
+    return ScoreBookmarksTableCompanion(
+      score: score ?? this.score,
+      page: page ?? this.page,
+      label: label ?? this.label,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (score.present) {
+      map['score'] = Variable<String>(score.value);
+    }
+    if (page.present) {
+      map['page'] = Variable<int>(page.value);
+    }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ScoreBookmarksTableCompanion(')
+          ..write('score: $score, ')
+          ..write('page: $page, ')
+          ..write('label: $label, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$Database extends GeneratedDatabase {
   _$Database(QueryExecutor e) : super(e);
   $DatabaseManager get managers => $DatabaseManager(this);
@@ -9039,6 +9311,8 @@ abstract class _$Database extends GeneratedDatabase {
       $DeletedPracticeRoutinesTableTable(this);
   late final $DeletedPracticeRecordsTableTable deletedPracticeRecordsTable =
       $DeletedPracticeRecordsTableTable(this);
+  late final $ScoreBookmarksTableTable scoreBookmarksTable =
+      $ScoreBookmarksTableTable(this);
   late final Index searchTextIndex = Index(
     'search_text_index',
     'CREATE INDEX search_text_index ON scores (search_text)',
@@ -9115,6 +9389,7 @@ abstract class _$Database extends GeneratedDatabase {
     deletedExercisesTable,
     deletedPracticeRoutinesTable,
     deletedPracticeRecordsTable,
+    scoreBookmarksTable,
     searchTextIndex,
     recentTimeIndex,
     statusIndex,
@@ -9276,6 +9551,13 @@ abstract class _$Database extends GeneratedDatabase {
         TableUpdate('practice_routine_entries', kind: UpdateKind.update),
       ],
     ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'scores',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('score_bookmarks', kind: UpdateKind.delete)],
+    ),
   ]);
   @override
   DriftDatabaseOptions get options =>
@@ -9406,6 +9688,29 @@ final class $$ScoresTableTableReferences
     ).filter((f) => f.score.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_scoreTagsTableRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<
+    $ScoreBookmarksTableTable,
+    List<ScoreBookmarksTableData>
+  >
+  _scoreBookmarksTableRefsTable(_$Database db) => MultiTypedResultKey.fromTable(
+    db.scoreBookmarksTable,
+    aliasName: 'scores__id__score_bookmarks__score',
+  );
+
+  $$ScoreBookmarksTableTableProcessedTableManager get scoreBookmarksTableRefs {
+    final manager = $$ScoreBookmarksTableTableTableManager(
+      $_db,
+      $_db.scoreBookmarksTable,
+    ).filter((f) => f.score.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _scoreBookmarksTableRefsTable($_db),
+    );
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -9645,6 +9950,31 @@ class $$ScoresTableTableFilterComposer
           }) => $$ScoreTagsTableTableFilterComposer(
             $db: $db,
             $table: $db.scoreTagsTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> scoreBookmarksTableRefs(
+    Expression<bool> Function($$ScoreBookmarksTableTableFilterComposer f) f,
+  ) {
+    final $$ScoreBookmarksTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.scoreBookmarksTable,
+      getReferencedColumn: (t) => t.score,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ScoreBookmarksTableTableFilterComposer(
+            $db: $db,
+            $table: $db.scoreBookmarksTable,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -10034,6 +10364,32 @@ class $$ScoresTableTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> scoreBookmarksTableRefs<T extends Object>(
+    Expression<T> Function($$ScoreBookmarksTableTableAnnotationComposer a) f,
+  ) {
+    final $$ScoreBookmarksTableTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.scoreBookmarksTable,
+          getReferencedColumn: (t) => t.score,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ScoreBookmarksTableTableAnnotationComposer(
+                $db: $db,
+                $table: $db.scoreBookmarksTable,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
 }
 
 class $$ScoresTableTableTableManager
@@ -10053,6 +10409,7 @@ class $$ScoresTableTableTableManager
             bool genresTableRefs,
             bool instrumentsTableRefs,
             bool scoreTagsTableRefs,
+            bool scoreBookmarksTableRefs,
           })
         > {
   $$ScoresTableTableTableManager(_$Database db, $ScoresTableTable table)
@@ -10211,6 +10568,7 @@ class $$ScoresTableTableTableManager
                 genresTableRefs = false,
                 instrumentsTableRefs = false,
                 scoreTagsTableRefs = false,
+                scoreBookmarksTableRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -10218,6 +10576,7 @@ class $$ScoresTableTableTableManager
                     if (genresTableRefs) db.genresTable,
                     if (instrumentsTableRefs) db.instrumentsTable,
                     if (scoreTagsTableRefs) db.scoreTagsTable,
+                    if (scoreBookmarksTableRefs) db.scoreBookmarksTable,
                   ],
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
@@ -10282,6 +10641,26 @@ class $$ScoresTableTableTableManager
                           referencedColumn: 'score',
                           typedResults: items,
                         ),
+                      if (scoreBookmarksTableRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ScoresTableData,
+                          $ScoresTableTable,
+                          ScoreBookmarksTableData,
+                          $ScoreBookmarksTableTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ScoresTableTableReferences
+                              ._scoreBookmarksTableRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ScoresTableTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).scoreBookmarksTableRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'score',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -10306,6 +10685,7 @@ typedef $$ScoresTableTableProcessedTableManager =
         bool genresTableRefs,
         bool instrumentsTableRefs,
         bool scoreTagsTableRefs,
+        bool scoreBookmarksTableRefs,
       })
     >;
 typedef $$GenresTableTableCreateCompanionBuilder =
@@ -10481,16 +10861,11 @@ class $$GenresTableTableTableManager
               $$GenresTableTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$GenresTableTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<String> score = const Value.absent(),
-                Value<String> genre = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
-              }) => GenresTableCompanion(
-                score: score,
-                genre: genre,
-                rowid: rowid,
-              ),
+          updateCompanionCallback: ({
+            Value<String> score = const Value.absent(),
+            Value<String> genre = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) => GenresTableCompanion(score: score, genre: genre, rowid: rowid),
           createCompanionCallback:
               ({
                 required String score,
@@ -10530,17 +10905,15 @@ class $$GenresTableTableTableManager
                     >
                   >(state) {
                     if (score) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.score,
-                                referencedTable: $$GenresTableTableReferences
-                                    ._scoreTable(db),
-                                referencedColumn: $$GenresTableTableReferences
-                                    ._scoreTable(db)
-                                    .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.score,
+                        referencedTable: $$GenresTableTableReferences
+                            ._scoreTable(db),
+                        referencedColumn: $$GenresTableTableReferences
+                            ._scoreTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -10805,19 +11178,15 @@ class $$InstrumentsTableTableTableManager
                     >
                   >(state) {
                     if (score) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.score,
-                                referencedTable:
-                                    $$InstrumentsTableTableReferences
-                                        ._scoreTable(db),
-                                referencedColumn:
-                                    $$InstrumentsTableTableReferences
-                                        ._scoreTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.score,
+                        referencedTable: $$InstrumentsTableTableReferences
+                            ._scoreTable(db),
+                        referencedColumn: $$InstrumentsTableTableReferences
+                            ._scoreTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -10845,28 +11214,26 @@ typedef $$InstrumentsTableTableProcessedTableManager =
       InstrumentsTableData,
       PrefetchHooks Function({bool score})
     >;
-typedef $$TagsTableTableCreateCompanionBuilder =
-    TagsTableCompanion Function({
-      required String id,
-      required String name,
-      required int color,
-      Value<DateTime> updatedAt,
-      Value<TagType> type,
-      Value<DateTime?> writtenAt,
-      Value<bool> uploaded,
-      Value<int> rowid,
-    });
-typedef $$TagsTableTableUpdateCompanionBuilder =
-    TagsTableCompanion Function({
-      Value<String> id,
-      Value<String> name,
-      Value<int> color,
-      Value<DateTime> updatedAt,
-      Value<TagType> type,
-      Value<DateTime?> writtenAt,
-      Value<bool> uploaded,
-      Value<int> rowid,
-    });
+typedef $$TagsTableTableCreateCompanionBuilder = TagsTableCompanion Function({
+  required String id,
+  required String name,
+  required int color,
+  Value<DateTime> updatedAt,
+  Value<TagType> type,
+  Value<DateTime?> writtenAt,
+  Value<bool> uploaded,
+  Value<int> rowid,
+});
+typedef $$TagsTableTableUpdateCompanionBuilder = TagsTableCompanion Function({
+  Value<String> id,
+  Value<String> name,
+  Value<int> color,
+  Value<DateTime> updatedAt,
+  Value<TagType> type,
+  Value<DateTime?> writtenAt,
+  Value<bool> uploaded,
+  Value<int> rowid,
+});
 
 final class $$TagsTableTableReferences
     extends BaseReferences<_$Database, $TagsTableTable, TagsTableData> {
@@ -11541,13 +11908,11 @@ class $$ScoreTagsTableTableTableManager
               $$ScoreTagsTableTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$ScoreTagsTableTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<String> score = const Value.absent(),
-                Value<String> tag = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
-              }) =>
-                  ScoreTagsTableCompanion(score: score, tag: tag, rowid: rowid),
+          updateCompanionCallback: ({
+            Value<String> score = const Value.absent(),
+            Value<String> tag = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) => ScoreTagsTableCompanion(score: score, tag: tag, rowid: rowid),
           createCompanionCallback:
               ({
                 required String score,
@@ -11587,32 +11952,26 @@ class $$ScoreTagsTableTableTableManager
                     >
                   >(state) {
                     if (score) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.score,
-                                referencedTable: $$ScoreTagsTableTableReferences
-                                    ._scoreTable(db),
-                                referencedColumn:
-                                    $$ScoreTagsTableTableReferences
-                                        ._scoreTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.score,
+                        referencedTable: $$ScoreTagsTableTableReferences
+                            ._scoreTable(db),
+                        referencedColumn: $$ScoreTagsTableTableReferences
+                            ._scoreTable(db)
+                            .id,
+                      ) as T;
                     }
                     if (tag) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.tag,
-                                referencedTable: $$ScoreTagsTableTableReferences
-                                    ._tagTable(db),
-                                referencedColumn:
-                                    $$ScoreTagsTableTableReferences
-                                        ._tagTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.tag,
+                        referencedTable: $$ScoreTagsTableTableReferences
+                            ._tagTable(db),
+                        referencedColumn: $$ScoreTagsTableTableReferences
+                            ._tagTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -11738,13 +12097,11 @@ class $$KeyValueTableTableTableManager
               $$KeyValueTableTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$KeyValueTableTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<String> key = const Value.absent(),
-                Value<String> value = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
-              }) =>
-                  KeyValueTableCompanion(key: key, value: value, rowid: rowid),
+          updateCompanionCallback: ({
+            Value<String> key = const Value.absent(),
+            Value<String> value = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) => KeyValueTableCompanion(key: key, value: value, rowid: rowid),
           createCompanionCallback:
               ({
                 required String key,
@@ -12966,19 +13323,15 @@ class $$SetlistEntriesTableTableTableManager
                     >
                   >(state) {
                     if (setlist) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.setlist,
-                                referencedTable:
-                                    $$SetlistEntriesTableTableReferences
-                                        ._setlistTable(db),
-                                referencedColumn:
-                                    $$SetlistEntriesTableTableReferences
-                                        ._setlistTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.setlist,
+                        referencedTable: $$SetlistEntriesTableTableReferences
+                            ._setlistTable(db),
+                        referencedColumn: $$SetlistEntriesTableTableReferences
+                            ._setlistTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -14223,19 +14576,15 @@ class $$ExercisesTableTableTableManager
                         >
                       >(state) {
                         if (category) {
-                          state =
-                              state.withJoin(
-                                    currentTable: table,
-                                    currentColumn: table.category,
-                                    referencedTable:
-                                        $$ExercisesTableTableReferences
-                                            ._categoryTable(db),
-                                    referencedColumn:
-                                        $$ExercisesTableTableReferences
-                                            ._categoryTable(db)
-                                            .id,
-                                  )
-                                  as T;
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.category,
+                            referencedTable: $$ExercisesTableTableReferences
+                                ._categoryTable(db),
+                            referencedColumn: $$ExercisesTableTableReferences
+                                ._categoryTable(db)
+                                .id,
+                          ) as T;
                         }
 
                         return state;
@@ -14590,19 +14939,15 @@ class $$ExerciseScoresTableTableTableManager
                     >
                   >(state) {
                     if (exercise) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.exercise,
-                                referencedTable:
-                                    $$ExerciseScoresTableTableReferences
-                                        ._exerciseTable(db),
-                                referencedColumn:
-                                    $$ExerciseScoresTableTableReferences
-                                        ._exerciseTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.exercise,
+                        referencedTable: $$ExerciseScoresTableTableReferences
+                            ._exerciseTable(db),
+                        referencedColumn: $$ExerciseScoresTableTableReferences
+                            ._exerciseTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -14941,34 +15286,26 @@ class $$ExerciseTagsTableTableTableManager
                     >
                   >(state) {
                     if (exercise) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.exercise,
-                                referencedTable:
-                                    $$ExerciseTagsTableTableReferences
-                                        ._exerciseTable(db),
-                                referencedColumn:
-                                    $$ExerciseTagsTableTableReferences
-                                        ._exerciseTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.exercise,
+                        referencedTable: $$ExerciseTagsTableTableReferences
+                            ._exerciseTable(db),
+                        referencedColumn: $$ExerciseTagsTableTableReferences
+                            ._exerciseTable(db)
+                            .id,
+                      ) as T;
                     }
                     if (tag) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.tag,
-                                referencedTable:
-                                    $$ExerciseTagsTableTableReferences
-                                        ._tagTable(db),
-                                referencedColumn:
-                                    $$ExerciseTagsTableTableReferences
-                                        ._tagTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.tag,
+                        referencedTable: $$ExerciseTagsTableTableReferences
+                            ._tagTable(db),
+                        referencedColumn: $$ExerciseTagsTableTableReferences
+                            ._tagTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -15809,34 +16146,30 @@ class $$PracticeRoutineEntriesTableTableTableManager
                     >
                   >(state) {
                     if (routine) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.routine,
-                                referencedTable:
-                                    $$PracticeRoutineEntriesTableTableReferences
-                                        ._routineTable(db),
-                                referencedColumn:
-                                    $$PracticeRoutineEntriesTableTableReferences
-                                        ._routineTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.routine,
+                        referencedTable:
+                            $$PracticeRoutineEntriesTableTableReferences
+                                ._routineTable(db),
+                        referencedColumn:
+                            $$PracticeRoutineEntriesTableTableReferences
+                                ._routineTable(db)
+                                .id,
+                      ) as T;
                     }
                     if (exercise) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.exercise,
-                                referencedTable:
-                                    $$PracticeRoutineEntriesTableTableReferences
-                                        ._exerciseTable(db),
-                                referencedColumn:
-                                    $$PracticeRoutineEntriesTableTableReferences
-                                        ._exerciseTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.exercise,
+                        referencedTable:
+                            $$PracticeRoutineEntriesTableTableReferences
+                                ._exerciseTable(db),
+                        referencedColumn:
+                            $$PracticeRoutineEntriesTableTableReferences
+                                ._exerciseTable(db)
+                                .id,
+                      ) as T;
                     }
 
                     return state;
@@ -16895,6 +17228,303 @@ typedef $$DeletedPracticeRecordsTableTableProcessedTableManager =
       DeletedPracticeRecordsTableData,
       PrefetchHooks Function()
     >;
+typedef $$ScoreBookmarksTableTableCreateCompanionBuilder =
+    ScoreBookmarksTableCompanion Function({
+      required String score,
+      required int page,
+      Value<String?> label,
+      Value<int> rowid,
+    });
+typedef $$ScoreBookmarksTableTableUpdateCompanionBuilder =
+    ScoreBookmarksTableCompanion Function({
+      Value<String> score,
+      Value<int> page,
+      Value<String?> label,
+      Value<int> rowid,
+    });
+
+final class $$ScoreBookmarksTableTableReferences
+    extends
+        BaseReferences<
+          _$Database,
+          $ScoreBookmarksTableTable,
+          ScoreBookmarksTableData
+        > {
+  $$ScoreBookmarksTableTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $ScoresTableTable _scoreTable(_$Database db) =>
+      db.scoresTable.createAlias('score_bookmarks__score__scores__id');
+
+  $$ScoresTableTableProcessedTableManager get score {
+    final $_column = $_itemColumn<String>('score')!;
+
+    final manager = $$ScoresTableTableTableManager(
+      $_db,
+      $_db.scoresTable,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_scoreTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ScoreBookmarksTableTableFilterComposer
+    extends Composer<_$Database, $ScoreBookmarksTableTable> {
+  $$ScoreBookmarksTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get page => $composableBuilder(
+    column: $table.page,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$ScoresTableTableFilterComposer get score {
+    final $$ScoresTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.score,
+      referencedTable: $db.scoresTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ScoresTableTableFilterComposer(
+            $db: $db,
+            $table: $db.scoresTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ScoreBookmarksTableTableOrderingComposer
+    extends Composer<_$Database, $ScoreBookmarksTableTable> {
+  $$ScoreBookmarksTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get page => $composableBuilder(
+    column: $table.page,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ScoresTableTableOrderingComposer get score {
+    final $$ScoresTableTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.score,
+      referencedTable: $db.scoresTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ScoresTableTableOrderingComposer(
+            $db: $db,
+            $table: $db.scoresTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ScoreBookmarksTableTableAnnotationComposer
+    extends Composer<_$Database, $ScoreBookmarksTableTable> {
+  $$ScoreBookmarksTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get page =>
+      $composableBuilder(column: $table.page, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  $$ScoresTableTableAnnotationComposer get score {
+    final $$ScoresTableTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.score,
+      referencedTable: $db.scoresTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ScoresTableTableAnnotationComposer(
+            $db: $db,
+            $table: $db.scoresTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ScoreBookmarksTableTableTableManager
+    extends
+        RootTableManager<
+          _$Database,
+          $ScoreBookmarksTableTable,
+          ScoreBookmarksTableData,
+          $$ScoreBookmarksTableTableFilterComposer,
+          $$ScoreBookmarksTableTableOrderingComposer,
+          $$ScoreBookmarksTableTableAnnotationComposer,
+          $$ScoreBookmarksTableTableCreateCompanionBuilder,
+          $$ScoreBookmarksTableTableUpdateCompanionBuilder,
+          (ScoreBookmarksTableData, $$ScoreBookmarksTableTableReferences),
+          ScoreBookmarksTableData,
+          PrefetchHooks Function({bool score})
+        > {
+  $$ScoreBookmarksTableTableTableManager(
+    _$Database db,
+    $ScoreBookmarksTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ScoreBookmarksTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ScoreBookmarksTableTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$ScoreBookmarksTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> score = const Value.absent(),
+                Value<int> page = const Value.absent(),
+                Value<String?> label = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ScoreBookmarksTableCompanion(
+                score: score,
+                page: page,
+                label: label,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String score,
+                required int page,
+                Value<String?> label = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ScoreBookmarksTableCompanion.insert(
+                score: score,
+                page: page,
+                label: label,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $ScoreBookmarksTableTable,
+                    ScoreBookmarksTableData
+                  >(table),
+                  $$ScoreBookmarksTableTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({score = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (score) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.score,
+                        referencedTable: $$ScoreBookmarksTableTableReferences
+                            ._scoreTable(db),
+                        referencedColumn: $$ScoreBookmarksTableTableReferences
+                            ._scoreTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ScoreBookmarksTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$Database,
+      $ScoreBookmarksTableTable,
+      ScoreBookmarksTableData,
+      $$ScoreBookmarksTableTableFilterComposer,
+      $$ScoreBookmarksTableTableOrderingComposer,
+      $$ScoreBookmarksTableTableAnnotationComposer,
+      $$ScoreBookmarksTableTableCreateCompanionBuilder,
+      $$ScoreBookmarksTableTableUpdateCompanionBuilder,
+      (ScoreBookmarksTableData, $$ScoreBookmarksTableTableReferences),
+      ScoreBookmarksTableData,
+      PrefetchHooks Function({bool score})
+    >;
 
 class $DatabaseManager {
   final _$Database _db;
@@ -16964,4 +17594,6 @@ class $DatabaseManager {
         _db,
         _db.deletedPracticeRecordsTable,
       );
+  $$ScoreBookmarksTableTableTableManager get scoreBookmarksTable =>
+      $$ScoreBookmarksTableTableTableManager(_db, _db.scoreBookmarksTable);
 }

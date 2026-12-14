@@ -27,6 +27,7 @@ class ScoreMetadataModel {
   final List<String>? genres;
   final Map<String, dynamic>? annotations;
   final bool? cropExcluded;
+  final List<ScoreBookmarkModel>? bookmarks;
 
   ScoreMetadataModel({
     required this.composer,
@@ -41,10 +42,24 @@ class ScoreMetadataModel {
     required this.genres,
     required this.annotations,
     required this.cropExcluded,
+    required this.bookmarks,
   });
 
   factory ScoreMetadataModel.fromJson(Map<String, dynamic> json) =>
       _$ScoreMetadataModelFromJson(json);
 
   Map<String, dynamic> toJson() => _$ScoreMetadataModelToJson(this);
+}
+
+@JsonSerializable()
+class ScoreBookmarkModel {
+  final int index;
+  final String? label;
+
+  ScoreBookmarkModel({required this.index, required this.label});
+
+  factory ScoreBookmarkModel.fromJson(Map<String, dynamic> json) =>
+      _$ScoreBookmarkModelFromJson(json);
+
+  Map<String, dynamic> toJson() => _$ScoreBookmarkModelToJson(this);
 }

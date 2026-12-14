@@ -36,6 +36,10 @@ class SequenceSheet extends StatefulWidget {
 
   final int labelLines;
 
+  final List<Widget> actions;
+
+  final Object? itemsKey;
+
   final Widget Function(BuildContext context, int index) itemBuilder;
 
   const SequenceSheet({
@@ -44,6 +48,8 @@ class SequenceSheet extends StatefulWidget {
     required this.itemCount,
     required this.currentIndex,
     this.labelLines = SequenceSheetTile.maxLabelLines,
+    this.actions = const [],
+    this.itemsKey,
     required this.itemBuilder,
   });
 
@@ -165,6 +171,25 @@ class _SequenceSheetState extends State<SequenceSheet> {
   void initState() {
     super.initState();
     _sheetController.addListener(_onSheetChanged);
+  }
+
+  @override
+  void didUpdateWidget(SequenceSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.itemsKey == oldWidget.itemsKey) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final row = _rowController;
+      if (row != null && row.hasClients) {
+        row.jumpTo(_initialRowOffset(row.position.viewportDimension));
+      }
+      final grid = _scrollController;
+      if (grid != null && grid.hasClients && grid.position.pixels > 0) {
+        grid.jumpTo(0);
+      }
+      _revealed = false;
+      _maybeRevealCurrent();
+    });
   }
 
   @override
@@ -448,19 +473,21 @@ class _SequenceSheetState extends State<SequenceSheet> {
                 ),
               ),
               Expanded(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: _canExpand
-                      ? IconButton(
-                          onPressed: _toggle,
-                          tooltip: _expanded ? "Collapse" : "Expand",
-                          icon: Icon(
-                            _expanded
-                                ? Symbols.keyboard_arrow_down
-                                : Symbols.keyboard_arrow_up,
-                          ),
-                        )
-                      : null,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    ...widget.actions,
+                    if (_canExpand)
+                      IconButton(
+                        onPressed: _toggle,
+                        tooltip: _expanded ? "Collapse" : "Expand",
+                        icon: Icon(
+                          _expanded
+                              ? Symbols.keyboard_arrow_down
+                              : Symbols.keyboard_arrow_up,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],

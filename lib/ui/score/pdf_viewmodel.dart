@@ -13,6 +13,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:sheetopia/data/repositories/logger/log.dart';
+import 'package:sheetopia/data/repositories/scores/score_bookmark.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/scores/stroke.dart';
 import 'package:sheetopia/ui/score/score_data_cache.dart';
@@ -77,6 +78,20 @@ class PdfViewModel extends ChangeNotifier implements ScoreFileView {
   bool get cropPending => !_scores.cropReady(_documentScoreId);
 
   bool? get documentCropExcluded => _scores.excludedOf(_documentScoreId);
+
+  List<ScoreBookmark> get documentBookmarks {
+    final length = _document?.pages.length ?? 0;
+    return [
+      for (final b in _scores.bookmarksOf(_documentScoreId) ?? const [])
+        if (b.page >= 0 && b.page < length) b,
+    ];
+  }
+
+  Future<void> setBookmark(String scoreId, int page, String? label) =>
+      _scores.setBookmark(scoreId, page, label);
+
+  Future<void> removeBookmark(String scoreId, int page) =>
+      _scores.removeBookmark(scoreId, page);
 
   Rect visibleRegion(PdfPage page, {bool spill = false}) =>
       _scores.visibleRegion(

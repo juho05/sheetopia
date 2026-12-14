@@ -16,6 +16,7 @@ import 'package:logger/logger.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:sheetopia/data/repositories/logger/log.dart';
 import 'package:sheetopia/data/repositories/logger/log_repository.dart';
+import 'package:sheetopia/data/repositories/scores/score_bookmark.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/scores/stroke.dart';
 import 'package:sheetopia/data/services/score_processing/page_margins.dart';
@@ -96,6 +97,12 @@ class _FakeScoresRepository extends Fake implements ScoresRepository {
   @override
   Future<bool> getCropExcluded(String scoreId) async =>
       excluded.contains(scoreId);
+
+  final Map<String, List<ScoreBookmark>> bookmarks = {};
+
+  @override
+  Future<List<ScoreBookmark>> getBookmarks(String scoreId) async =>
+      bookmarks[scoreId] ?? const [];
 
   @override
   Future<PageMargins?> getPageMargins(String scoreId) async {
@@ -865,6 +872,33 @@ void main() {
       expect(viewModel.spillDocument, isNotNull);
       expect(viewModel.visibleRegion(firstPage(), spill: true), fullPageRegion);
       expect(viewModel.visibleRegion(firstPage()), isNot(fullPageRegion));
+    });
+  });
+
+  group("bookmarks", () {
+    test("only pages the document has are listed", () async {
+      repo.bookmarks["a"] = const [
+        ScoreBookmark(page: 1, label: "Coda"),
+        ScoreBookmark(page: 3),
+      ];
+      await open(gradual: false);
+
+      expect(viewModel.documentBookmarks, const [
+        ScoreBookmark(page: 1, label: "Coda"),
+      ]);
+    });
+
+    test("bookmarks reload when the score changes", () async {
+      await open(gradual: false);
+      var notified = false;
+      viewModel.addListener(() => notified = true);
+
+      repo.bookmarks["a"] = const [ScoreBookmark(page: 0)];
+      repo.updates.add({"a"});
+      await pumpEventQueue();
+
+      expect(notified, isTrue);
+      expect(viewModel.documentBookmarks, const [ScoreBookmark(page: 0)]);
     });
   });
 }

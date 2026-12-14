@@ -625,6 +625,7 @@ void main() {
     String? musicalKey = "",
     int? difficulty = 0,
     bool? cropExcluded = false,
+    List<ScoreBookmarkModel>? bookmarks = const [],
   }) {
     return ScoreModel(
       id: id,
@@ -647,6 +648,7 @@ void main() {
         genres: const [],
         annotations: const {},
         cropExcluded: cropExcluded,
+        bookmarks: bookmarks,
       ),
     );
   }
@@ -687,6 +689,67 @@ void main() {
     expect(service.uploadedScoreMetadata[scoreId]?.cropExcluded, isTrue);
   });
 
+  Future<List<(int, String?)>> localBookmarks() async =>
+      (await db.managers.scoreBookmarksTable
+              .filter((f) => f.score.id(scoreId))
+              .orderBy((o) => o.page.asc())
+              .get())
+          .map((b) => (b.page, b.label))
+          .toList();
+
+  test("a downloaded score replaces the bookmarks", () async {
+    await createScore();
+    await db.managers.scoreBookmarksTable.create(
+      (o) => o(score: scoreId, page: 0, label: const Value("Old")),
+    );
+    service.scores = [
+      remoteScore(
+        bookmarks: [
+          ScoreBookmarkModel(index: 2, label: "Coda"),
+          ScoreBookmarkModel(index: 4, label: ""),
+          ScoreBookmarkModel.fromJson({"index": 5}),
+          ScoreBookmarkModel.fromJson({"index": 6, "label": null}),
+        ],
+      ),
+    ];
+
+    await syncAndWait();
+
+    expect(await localBookmarks(), [
+      (2, "Coda"),
+      (4, null),
+      (5, null),
+      (6, null),
+    ]);
+  });
+
+  test("a score from a client without bookmarks keeps them", () async {
+    await createScore();
+    await db.managers.scoreBookmarksTable.create(
+      (o) => o(score: scoreId, page: 1, label: const Value("Solo")),
+    );
+    service.scores = [remoteScore(bookmarks: null)];
+
+    await syncAndWait();
+
+    expect(await localBookmarks(), [(1, "Solo")]);
+  });
+
+  test("an uploaded score sends the bookmarks", () async {
+    await createScore(uploaded: false);
+    await db.managers.scoreBookmarksTable.create(
+      (o) => o(score: scoreId, page: 3, label: const Value("Coda")),
+    );
+    await db.managers.scoreBookmarksTable.create(
+      (o) => o(score: scoreId, page: 1),
+    );
+
+    await syncAndWait();
+
+    final sent = service.uploadedScoreMetadata[scoreId]?.bookmarks;
+    expect(sent?.map((b) => (b.index, b.label)), [(1, ""), (3, "Coda")]);
+  });
+
   test(
     "a downloaded score applies arranger, part of, key and difficulty",
     () async {
@@ -713,41 +776,38 @@ void main() {
     },
   );
 
-  test(
-    "a score from a client without arranger, part of, key and difficulty keeps them",
-    () async {
-      await createScore();
-      await db.managers.scoresTable
-          .filter((f) => f.id(scoreId))
-          .update(
-            (o) => o(
-              arranger: const Value("Busoni"),
-              partOf: const Value("Partita"),
-              musicalKey: const Value("Dm"),
-              difficulty: const Value(2),
-            ),
-          );
-      service.scores = [
-        remoteScore(
-          arranger: null,
-          partOf: null,
-          musicalKey: null,
-          difficulty: null,
-        ),
-      ];
+  test("a score from a client without arranger, part of, key and difficulty keeps them", () async {
+    await createScore();
+    await db.managers.scoresTable
+        .filter((f) => f.id(scoreId))
+        .update(
+          (o) => o(
+            arranger: const Value("Busoni"),
+            partOf: const Value("Partita"),
+            musicalKey: const Value("Dm"),
+            difficulty: const Value(2),
+          ),
+        );
+    service.scores = [
+      remoteScore(
+        arranger: null,
+        partOf: null,
+        musicalKey: null,
+        difficulty: null,
+      ),
+    ];
 
-      await syncAndWait();
+    await syncAndWait();
 
-      final score = await db.managers.scoresTable
-          .filter((f) => f.id(scoreId))
-          .getSingle();
-      expect(score.arranger, "Busoni");
-      expect(score.partOf, "Partita");
-      expect(score.musicalKey, "Dm");
-      expect(score.difficulty, 2);
-      expect(score.searchText, " title busoni partita ");
-    },
-  );
+    final score = await db.managers.scoresTable
+        .filter((f) => f.id(scoreId))
+        .getSingle();
+    expect(score.arranger, "Busoni");
+    expect(score.partOf, "Partita");
+    expect(score.musicalKey, "Dm");
+    expect(score.difficulty, 2);
+    expect(score.searchText, " title busoni partita ");
+  });
 
   test("a downloaded file change resets the processing result", () async {
     await createScore();
@@ -1031,42 +1091,37 @@ void main() {
     }
   }
 
-  test(
-    "a pause and resume during a sync queues a follow-up sync instead of a parallel one",
-    () async {
-      service.scoresGate = Completer();
-      await repo.login(
-        baseUri: Uri.parse("https://example.invalid"),
-        user: "alice",
-        password: "secret",
-      );
-      await waitForScoresRequests(1);
+  test("a pause and resume during a sync queues a follow-up sync instead of a parallel one", () async {
+    service.scoresGate = Completer();
+    await repo.login(
+      baseUri: Uri.parse("https://example.invalid"),
+      user: "alice",
+      password: "secret",
+    );
+    await waitForScoresRequests(1);
 
-      for (final state in [
-        AppLifecycleState.inactive,
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-        AppLifecycleState.hidden,
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-      ]) {
-        TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
-          state,
-        );
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(repo.state.value, SyncState.syncing);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(state);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(repo.state.value, SyncState.syncing);
 
-      service.scoresGate!.complete();
-      await waitForScoresRequests(2);
-      while (repo.state.value != SyncState.success) {
-        await Future<void>.delayed(const Duration(milliseconds: 1));
-      }
+    service.scoresGate!.complete();
+    await waitForScoresRequests(2);
+    while (repo.state.value != SyncState.success) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
 
-      expect(service.maxParallelScoresRequests, 1);
-      expect(service.scoresRequests, 2);
-    },
-  );
+    expect(service.maxParallelScoresRequests, 1);
+    expect(service.scoresRequests, 2);
+  });
 
   test(
     "a sync started before a logout does not continue after a re-login",

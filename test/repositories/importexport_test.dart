@@ -144,6 +144,12 @@ void main() {
     await db.managers.scoreTagsTable.create(
       (o) => o(score: scoreId, tag: tagId),
     );
+    await db.managers.scoreBookmarksTable.create(
+      (o) => o(score: scoreId, page: 2, label: const Value("Coda")),
+    );
+    await db.managers.scoreBookmarksTable.create(
+      (o) => o(score: scoreId, page: 0),
+    );
 
     await scoresRepo.createScoreDir(scoreId);
     final file = await scoresRepo.scoreFile(scoreId, FileType.pdf);
@@ -340,6 +346,12 @@ void main() {
         .filter((f) => f.score.id(scoreId))
         .get();
     expect(tags.map((t) => t.tag), [tagId]);
+
+    final bookmarks = await db.managers.scoreBookmarksTable
+        .filter((f) => f.score.id(scoreId))
+        .orderBy((o) => o.page.asc())
+        .get();
+    expect(bookmarks.map((b) => (b.page, b.label)), [(0, null), (2, "Coda")]);
 
     expect(await db.managers.deletedScoresTable.count(), 0);
   });

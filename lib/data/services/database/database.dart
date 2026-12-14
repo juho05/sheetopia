@@ -28,6 +28,7 @@ import 'package:sheetopia/data/services/database/log_level_converter.dart';
 import 'package:sheetopia/data/services/database/log_message.dart';
 import 'package:sheetopia/data/services/database/practice_records_table.dart';
 import 'package:sheetopia/data/services/database/practice_routines_table.dart';
+import 'package:sheetopia/data/services/database/score_bookmarks_table.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/database/setlists_table.dart';
 import 'package:sheetopia/data/services/database/tags_table.dart';
@@ -62,13 +63,14 @@ part 'database.g.dart';
     DeletedExercisesTable,
     DeletedPracticeRoutinesTable,
     DeletedPracticeRecordsTable,
+    ScoreBookmarksTable,
   ],
 )
 class Database extends _$Database {
   Database([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 21;
+  int get schemaVersion => 22;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -243,6 +245,9 @@ class Database extends _$Database {
             },
             from20To21: (m, schema) async {
               await m.addColumn(schema.scores, schema.scores.cropExcluded);
+            },
+            from21To22: (m, schema) async {
+              await m.createTable(schema.scoreBookmarks);
             },
           ),
         ),

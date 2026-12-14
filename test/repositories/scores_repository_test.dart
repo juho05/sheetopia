@@ -20,6 +20,7 @@ import 'package:sheetopia/data/repositories/logger/log.dart';
 import 'package:sheetopia/data/repositories/logger/log_repository.dart';
 import 'package:sheetopia/data/repositories/scores/difficulty.dart';
 import 'package:sheetopia/data/repositories/scores/musical_key.dart';
+import 'package:sheetopia/data/repositories/scores/score_bookmark.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
@@ -150,6 +151,38 @@ void main() {
         .getSingle();
     expect(row.metadataUploaded, isFalse);
     expect(row.metadataUpdatedAt.isAfter(timestamp), isTrue);
+  });
+
+  test("bookmark changes mark the score for upload", () async {
+    await insertScore("a");
+    Future<void> markUploaded() => db.managers.scoresTable
+        .filter((f) => f.id("a"))
+        .update((o) => o(metadataUploaded: const Value(true)));
+    Future<bool> uploaded() async =>
+        (await db.managers.scoresTable.filter((f) => f.id("a")).getSingle())
+            .metadataUploaded;
+
+    await markUploaded();
+    var updates = repo.updatedScoreIds.first;
+    await repo.setBookmark("a", 3, "  Coda ");
+    expect(await updates, {"a"});
+    expect(await uploaded(), isFalse);
+
+    await repo.setBookmark("a", 1, "  ");
+    expect(await repo.getBookmarks("a"), const [
+      ScoreBookmark(page: 1),
+      ScoreBookmark(page: 3, label: "Coda"),
+    ]);
+
+    await markUploaded();
+    await repo.removeBookmark("a", 2);
+    expect(await uploaded(), isTrue);
+
+    updates = repo.updatedScoreIds.skip(1).first;
+    await repo.removeBookmark("a", 3);
+    expect(await updates, {"a"});
+    expect(await uploaded(), isFalse);
+    expect(await repo.getBookmarks("a"), const [ScoreBookmark(page: 1)]);
   });
 
   test("score ids cover every match without join duplicates", () async {

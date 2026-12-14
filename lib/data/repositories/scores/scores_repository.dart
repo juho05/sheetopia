@@ -24,6 +24,7 @@ import 'package:sheetopia/data/repositories/scores/difficulty.dart';
 import 'package:sheetopia/data/repositories/scores/filter_match_type.dart';
 import 'package:sheetopia/data/repositories/scores/musical_key.dart';
 import 'package:sheetopia/data/repositories/scores/score.dart';
+import 'package:sheetopia/data/repositories/scores/score_bookmark.dart';
 import 'package:sheetopia/data/repositories/scores/stroke.dart';
 import 'package:sheetopia/data/repositories/scores/tag.dart';
 import 'package:sheetopia/data/services/database/database.dart';
@@ -990,6 +991,56 @@ class ScoresRepository {
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
 
+  Future<List<ScoreBookmark>> getBookmarks(String scoreId) async {
+    final rows = await _db.managers.scoreBookmarksTable
+        .filter((f) => f.score.id(scoreId))
+        .orderBy((o) => o.page.asc())
+        .get();
+    return rows
+        .map((r) => ScoreBookmark(page: r.page, label: r.label))
+        .toList();
+  }
+
+  Future<void> setBookmark(String scoreId, int page, String? label) async {
+    final trimmed = label?.trim();
+    final value = trimmed == null || trimmed.isEmpty ? null : trimmed;
+    await _db.transaction(() async {
+      await _db.managers.scoreBookmarksTable.create(
+        (o) => o(score: scoreId, page: page, label: Value(value)),
+        onConflict: DoUpdate.withExcluded(
+          (old, excluded) =>
+              ScoreBookmarksTableCompanion.custom(label: excluded.label),
+        ),
+      );
+      await _markMetadataChanged([scoreId]);
+    });
+    _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
+  }
+
+  Future<void> removeBookmark(String scoreId, int page) async {
+    final removed = await _db.transaction(() async {
+      final removed = await _db.managers.scoreBookmarksTable
+          .filter((f) => f.score.id(scoreId) & f.page.equals(page))
+          .delete();
+      if (removed > 0) await _markMetadataChanged([scoreId]);
+      return removed;
+    });
+    if (removed > 0) {
+      _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
+    }
+  }
+
+  Future<void> _markMetadataChanged(Iterable<String> scoreIds) async {
+    await _db.managers.scoresTable
+        .filter((f) => f.id.isIn(scoreIds))
+        .update(
+          (o) => o(
+            metadataUpdatedAt: Value(DateTime.now().toUtc()),
+            metadataUploaded: const Value(false),
+          ),
+        );
+  }
+
   Future<PageMargins?> getPageMargins(String scoreId) async {
     final s = _db.scoresTable;
     final query = _db.selectOnly(s)
@@ -1182,14 +1233,7 @@ class ScoresRepository {
         (o) => instruments.map((i) => o(score: scoreId, instrument: i)),
         onConflict: DoNothing(),
       );
-      await _db.managers.scoresTable
-          .filter((f) => f.id(scoreId))
-          .update(
-            (o) => o(
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
-            ),
-          );
+      await _markMetadataChanged([scoreId]);
       await updateScoreStatus([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
@@ -1203,14 +1247,7 @@ class ScoresRepository {
       await _db.managers.instrumentsTable
           .filter((f) => f.score.id(scoreId) & f.instrument.isIn(instruments))
           .delete();
-      await _db.managers.scoresTable
-          .filter((f) => f.id(scoreId))
-          .update(
-            (o) => o(
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
-            ),
-          );
+      await _markMetadataChanged([scoreId]);
       await updateScoreStatus([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
@@ -1222,14 +1259,7 @@ class ScoresRepository {
         (o) => genres.map((g) => o(score: scoreId, genre: g)),
         onConflict: DoNothing(),
       );
-      await _db.managers.scoresTable
-          .filter((f) => f.id(scoreId))
-          .update(
-            (o) => o(
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
-            ),
-          );
+      await _markMetadataChanged([scoreId]);
       await updateScoreStatus([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
@@ -1243,14 +1273,7 @@ class ScoresRepository {
       await _db.managers.genresTable
           .filter((f) => f.score.id(scoreId) & f.genre.isIn(genres))
           .delete();
-      await _db.managers.scoresTable
-          .filter((f) => f.id(scoreId))
-          .update(
-            (o) => o(
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
-            ),
-          );
+      await _markMetadataChanged([scoreId]);
       await updateScoreStatus([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
@@ -1277,14 +1300,7 @@ class ScoresRepository {
             )
             .delete();
       }
-      await _db.managers.scoresTable
-          .filter((f) => f.id.isIn(scoreIds))
-          .update(
-            (o) => o(
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
-            ),
-          );
+      await _markMetadataChanged(scoreIds);
       await updateScoreStatus(scoreIds);
     });
     _updatedScoreIds.add((changed: scoreIds.toSet(), remoteTriggered: false));
@@ -1314,14 +1330,7 @@ class ScoresRepository {
             )
             .delete();
       }
-      await _db.managers.scoresTable
-          .filter((f) => f.id.isIn(scoreIds))
-          .update(
-            (o) => o(
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
-            ),
-          );
+      await _markMetadataChanged(scoreIds);
       await updateScoreStatus(scoreIds);
     });
     _updatedScoreIds.add((changed: scoreIds.toSet(), remoteTriggered: false));
@@ -1349,14 +1358,7 @@ class ScoresRepository {
             )
             .delete();
       }
-      await _db.managers.scoresTable
-          .filter((f) => f.id.isIn(scoreIds))
-          .update(
-            (o) => o(
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
-            ),
-          );
+      await _markMetadataChanged(scoreIds);
       await updateScoreStatus(scoreIds);
     });
     _updatedScoreIds.add((changed: scoreIds.toSet(), remoteTriggered: false));
@@ -1368,14 +1370,7 @@ class ScoresRepository {
         (o) => tagIds.map((id) => o(score: scoreId, tag: id)),
         onConflict: DoNothing(),
       );
-      await _db.managers.scoresTable
-          .filter((f) => f.id(scoreId))
-          .update(
-            (o) => o(
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
-            ),
-          );
+      await _markMetadataChanged([scoreId]);
       await updateScoreStatus([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
@@ -1386,14 +1381,7 @@ class ScoresRepository {
       await _db.managers.scoreTagsTable
           .filter((f) => f.score.id(scoreId) & f.tag.id(tagId))
           .delete();
-      await _db.managers.scoresTable
-          .filter((f) => f.id(scoreId))
-          .update(
-            (o) => o(
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
-            ),
-          );
+      await _markMetadataChanged([scoreId]);
       await updateScoreStatus([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
@@ -1830,6 +1818,7 @@ class ScoresRepository {
       await _db.managers.tagsTable.delete();
       await _db.managers.instrumentsTable.delete();
       await _db.managers.genresTable.delete();
+      await _db.managers.scoreBookmarksTable.delete();
     });
     _updatedScoreIds.add((changed: {}, remoteTriggered: false));
     _updatedTagIds.add((changed: {}, remoteTriggered: false));

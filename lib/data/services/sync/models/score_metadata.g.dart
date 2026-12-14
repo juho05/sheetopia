@@ -30,6 +30,14 @@ ScoreMetadataModel _$ScoreMetadataModelFromJson(Map<String, dynamic> json) =>
           (v) => v as Map<String, dynamic>?,
         ),
         cropExcluded: $checkedConvert('cropExcluded', (v) => v as bool?),
+        bookmarks: $checkedConvert(
+          'bookmarks',
+          (v) => (v as List<dynamic>?)
+              ?.map(
+                (e) => ScoreBookmarkModel.fromJson(e as Map<String, dynamic>),
+              )
+              .toList(),
+        ),
       );
       return val;
     });
@@ -48,4 +56,17 @@ Map<String, dynamic> _$ScoreMetadataModelToJson(ScoreMetadataModel instance) =>
       'genres': instance.genres,
       'annotations': instance.annotations,
       'cropExcluded': instance.cropExcluded,
+      'bookmarks': instance.bookmarks,
     };
+
+ScoreBookmarkModel _$ScoreBookmarkModelFromJson(Map<String, dynamic> json) =>
+    $checkedCreate('ScoreBookmarkModel', json, ($checkedConvert) {
+      final val = ScoreBookmarkModel(
+        index: $checkedConvert('index', (v) => (v as num).toInt()),
+        label: $checkedConvert('label', (v) => v as String?),
+      );
+      return val;
+    });
+
+Map<String, dynamic> _$ScoreBookmarkModelToJson(ScoreBookmarkModel instance) =>
+    <String, dynamic>{'index': instance.index, 'label': instance.label};

@@ -219,6 +219,7 @@ class ImportExportRepository extends ChangeNotifier {
               size: 500,
               offset: offset,
             );
+            final bookmarks = await _bookmarkModels(scores.map((s) => s.id));
             for (final s in scores) {
               if (s.file == null) continue;
               if (!await s.file!.exists()) {
@@ -252,6 +253,7 @@ class ImportExportRepository extends ChangeNotifier {
                         ? {}
                         : jsonDecode(s.annotations!) as Map<String, dynamic>,
                     cropExcluded: s.cropExcluded,
+                    bookmarks: bookmarks[s.id] ?? [],
                   ),
                   metadataUpdatedAt: s.metadataUpdatedAt,
                   tagIds: s.tags.map((t) => t.id).toList(),
@@ -1076,6 +1078,11 @@ class ImportExportRepository extends ChangeNotifier {
                 .filter((f) => f.score.id(s.id))
                 .delete();
           }
+          if (s.metadata.bookmarks != null) {
+            await _db.managers.scoreBookmarksTable
+                .filter((f) => f.score.id(s.id))
+                .delete();
+          }
         }
         if (score == null || metadataChanged) {
           if (s.tagIds.isNotEmpty) {
@@ -1098,6 +1105,18 @@ class ImportExportRepository extends ChangeNotifier {
               (o) => s.metadata.genres!.map((g) => o(score: s.id, genre: g)),
             );
           }
+          if ((s.metadata.bookmarks ?? []).isNotEmpty) {
+            await _db.managers.scoreBookmarksTable.bulkCreate(
+              (o) => s.metadata.bookmarks!.map(
+                (b) => o(
+                  score: s.id,
+                  page: b.index,
+                  label: optionalStringValue(b.label),
+                ),
+              ),
+              mode: InsertMode.insertOrReplace,
+            );
+          }
           _changedScores.add(s.id);
         }
       });
@@ -1108,6 +1127,22 @@ class ImportExportRepository extends ChangeNotifier {
         } catch (_) {}
       }
     }
+  }
+
+  Future<Map<String, List<ScoreBookmarkModel>>> _bookmarkModels(
+    Iterable<String> scoreIds,
+  ) async {
+    final rows = await _db.managers.scoreBookmarksTable
+        .filter((f) => f.score.id.isIn(scoreIds))
+        .orderBy((o) => o.page.asc())
+        .get();
+    final result = <String, List<ScoreBookmarkModel>>{};
+    for (final r in rows) {
+      (result[r.score] ??= []).add(
+        ScoreBookmarkModel(index: r.page, label: r.label ?? ""),
+      );
+    }
+    return result;
   }
 
   /// file_selector on Android copies the picked file to {cacheDir}/{uuid}/.
@@ -1131,9 +1166,8 @@ class ImportExportRepository extends ChangeNotifier {
 
   static Future<void> _saveJson(Map params) async {
     final json = jsonEncode(params["models"]);
-    await File(
-      path.join(params["dir"], params["fileName"]),
-    ).writeAsString(json, encoding: utf8, flush: true, mode: FileMode.write);
+    await File(path.join(params["dir"], params["fileName"]))
+        .writeAsString(json, encoding: utf8, flush: true, mode: FileMode.write);
   }
 
   static Future<void> _createZipFile(Map params) async {
@@ -1174,9 +1208,9 @@ class ImportExportRepository extends ChangeNotifier {
         if (required) throw InvalidFileException("missing $name");
         return const [];
       }
-      final json =
-          jsonDecode(utf8.decode(file.readBytes() ?? const []))
-              as List<dynamic>;
+      final json = jsonDecode(
+        utf8.decode(file.readBytes() ?? const []),
+      ) as List<dynamic>;
       return json.map((e) => fromJson(e)).toList();
     }
 

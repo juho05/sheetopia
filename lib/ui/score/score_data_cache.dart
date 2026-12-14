@@ -8,8 +8,10 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/data/repositories/logger/log.dart';
+import 'package:sheetopia/data/repositories/scores/score_bookmark.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/scores/stroke.dart';
 import 'package:sheetopia/data/services/score_processing/page_margins.dart';
@@ -32,11 +34,14 @@ class _ScoreData {
   bool excludedKnown = false;
   int excludedGeneration = 0;
 
+  List<ScoreBookmark>? bookmarks;
+  int bookmarksGeneration = 0;
+
   bool get cropKnown =>
       excludedKnown && (excluded || (marginsKnown && strokesKnown));
 }
 
-/// The annotations and the crop of the scores a PDF view shows or is about to
+/// The annotations, bookmarks and the crop of the scores a PDF view shows or is about to
 /// show.
 class ScoreDataCache extends ChangeNotifier {
   final ScoresRepository _scoresRepository;
@@ -65,6 +70,7 @@ class ScoreDataCache extends ChangeNotifier {
       for (final MapEntry(key: id, value: score) in _scores.entries) {
         if (!ids.contains(id)) continue;
         _loadAnnotations(id, score);
+        _loadBookmarks(id, score);
         if (_cropEnabled) _loadExcluded(id, score);
       }
     });
@@ -99,6 +105,7 @@ class ScoreDataCache extends ChangeNotifier {
       if (_scores.containsKey(id)) continue;
       final score = _scores[id] = _ScoreData();
       _loadAnnotations(id, score);
+      _loadBookmarks(id, score);
       if (_cropEnabled) {
         _loadMargins(id, score);
         _loadExcluded(id, score);
@@ -120,6 +127,15 @@ class ScoreDataCache extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  List<ScoreBookmark>? bookmarksOf(String scoreId) =>
+      _scores[scoreId]?.bookmarks;
+
+  Future<void> setBookmark(String scoreId, int page, String? label) =>
+      _scoresRepository.setBookmark(scoreId, page, label);
+
+  Future<void> removeBookmark(String scoreId, int page) =>
+      _scoresRepository.removeBookmark(scoreId, page);
 
   bool? excludedOf(String scoreId) {
     final score = _scores[scoreId];
@@ -183,6 +199,25 @@ class ScoreDataCache extends ChangeNotifier {
     if (annotations != null) score.annotations = annotations;
     score.annotationsSettled = true;
     _updateStrokeInsets(score);
+    notifyListeners();
+  }
+
+  Future<void> _loadBookmarks(String scoreId, _ScoreData score) async {
+    final generation = ++score.bookmarksGeneration;
+    List<ScoreBookmark>? bookmarks;
+    try {
+      bookmarks = await _scoresRepository.getBookmarks(scoreId);
+    } catch (e, st) {
+      Log.error("Failed to load bookmarks of $scoreId", e: e, st: st);
+    }
+    if (_disposed ||
+        bookmarks == null ||
+        !identical(_scores[scoreId], score) ||
+        generation != score.bookmarksGeneration) {
+      return;
+    }
+    if (listEquals(bookmarks, score.bookmarks)) return;
+    score.bookmarks = bookmarks;
     notifyListeners();
   }
 

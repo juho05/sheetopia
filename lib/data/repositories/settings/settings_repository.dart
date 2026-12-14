@@ -12,6 +12,7 @@ import 'package:sheetopia/data/repositories/logger/log.dart';
 import 'package:sheetopia/data/repositories/settings/appearance.dart';
 import 'package:sheetopia/data/repositories/settings/logging.dart';
 import 'package:sheetopia/data/repositories/settings/page_crop.dart';
+import 'package:sheetopia/data/repositories/settings/page_sheet.dart';
 import 'package:sheetopia/data/repositories/settings/page_turning.dart';
 import 'package:sheetopia/system_integration.dart';
 
@@ -20,6 +21,7 @@ class SettingsRepository {
   final AppearanceSettings appearanceSettings;
   final PageTurningSettings pageTurning;
   final PageCropSettings pageCrop;
+  final PageSheetSettings pageSheet;
   final VersionCheckingSettings versionChecking;
 
   SettingsRepository({required KeyValueRepository keyValueRepository})
@@ -29,6 +31,7 @@ class SettingsRepository {
       ),
       pageTurning = PageTurningSettings(keyValueRepository: keyValueRepository),
       pageCrop = PageCropSettings(keyValueRepository: keyValueRepository),
+      pageSheet = PageSheetSettings(keyValueRepository: keyValueRepository),
       versionChecking = VersionCheckingSettings(
         config: systemIntegrationConfig,
         keyValue: keyValueRepository,
@@ -41,6 +44,7 @@ class SettingsRepository {
       appearanceSettings.load(),
       pageTurning.load(),
       pageCrop.load(),
+      pageSheet.load(),
       versionChecking.load(),
     ]);
   }
@@ -49,6 +53,7 @@ class SettingsRepository {
     appearanceSettings.dispose();
     pageTurning.dispose();
     pageCrop.dispose();
+    pageSheet.dispose();
     versionChecking.dispose();
     logging.dispose();
   }

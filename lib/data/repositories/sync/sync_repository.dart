@@ -1702,6 +1702,7 @@ class SyncRepository {
             scoreTagsTableRefs: true,
             genresTableRefs: true,
             instrumentsTableRefs: true,
+            scoreBookmarksTableRefs: true,
           ),
         )
         .filter((f) {
@@ -1745,6 +1746,12 @@ class SyncRepository {
                 ? {}
                 : jsonDecode(s.annotations!) as Map<String, dynamic>,
             cropExcluded: s.cropExcluded,
+            bookmarks: [
+              for (final b in [
+                ...?refs.scoreBookmarksTableRefs.prefetchedData,
+              ]..sort((a, b) => a.page.compareTo(b.page)))
+                ScoreBookmarkModel(index: b.page, label: b.label ?? ""),
+            ],
           ),
         );
         await _markMetadataUploaded(
@@ -1988,6 +1995,11 @@ class SyncRepository {
                 .filter((f) => f.score.id(s.id))
                 .delete();
           }
+          if (s.metadata.bookmarks != null) {
+            await _db.managers.scoreBookmarksTable
+                .filter((f) => f.score.id(s.id))
+                .delete();
+          }
         }
         if (score == null || metadataChanged) {
           if (tagIds.isNotEmpty) {
@@ -2005,6 +2017,18 @@ class SyncRepository {
           if ((s.metadata.genres ?? []).isNotEmpty) {
             await _db.managers.genresTable.bulkCreate(
               (o) => s.metadata.genres!.map((g) => o(score: s.id, genre: g)),
+            );
+          }
+          if ((s.metadata.bookmarks ?? []).isNotEmpty) {
+            await _db.managers.scoreBookmarksTable.bulkCreate(
+              (o) => s.metadata.bookmarks!.map(
+                (b) => o(
+                  score: s.id,
+                  page: b.index,
+                  label: optionalStringValue(b.label),
+                ),
+              ),
+              mode: InsertMode.insertOrReplace,
             );
           }
           _changedScores.add(s.id);
