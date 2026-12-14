@@ -111,7 +111,10 @@ release (`versions.plain`, only for tests that use it) an empty file.
 - For old → new also diff the baseline against `$RUN/demo-library.zip` and
   report the differences as information (they show what the old version
   changed on import).
-- Look at the library, a setlist, an annotated score, practice statistics.
+- Look at the library, a setlist, an annotated score, practice statistics,
+  the page bookmarks of The Entertainer (pages sheet: swipe up or the page
+  bubble in the viewer), if the version that imported the demo library had
+  bookmarks.
 - `update.no_dialog_when_current`: serve only the target release and use
   Check now: no update offered.
 

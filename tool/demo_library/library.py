@@ -121,6 +121,7 @@ SCORES = [
                  "Pedal changes on every bar, half pedal from bar 21.",
         "days": 0,
         "annotations": _prelude_marks,
+        "bookmarks": {1: "Ending"},
     },
     {
         "source": "fuer_elise",
@@ -145,6 +146,7 @@ SCORES = [
         "notes": "Joplin's own marking: \"Not fast\". The left hand stays strictly in time.",
         "days": 2,
         "annotations": _entertainer_marks,
+        "bookmarks": {0: "Intro", 1: ""},
     },
     {
         "source": "menuett_g_bwv_anh114",

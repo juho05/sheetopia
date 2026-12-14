@@ -135,8 +135,9 @@ update_checks:
       reappear.
   - id: update.data
     test: >-
-      All data survived: the library, setlists, practice routines, statistics
-      and annotations look as before, the settings changed before the update
+      All data survived: the library, setlists, practice routines, statistics,
+      annotations and page bookmarks (the demo's two multi-page scores, if
+      the starting version imported them) look as before, the settings changed before the update
       are unchanged, and an export diffs clean against the baseline export.
   - id: update.upgrade_messages
     test: >-
@@ -462,9 +463,15 @@ platform_features:
     test: >-
       In the score viewer, setlist play, routine play and exercise play F/F11
       and the fullscreen button toggle real window fullscreen, Esc leaves it,
-      the overlay (app bar, fullscreen button) hides after 3s and the cursor
-      hides with it. In routine and exercise play the practice toolbar at the
-      bottom (previous, title, timer, next) intentionally stays visible in
+      the overlay (app bar, fullscreen button) hides 2 s after the last
+      pointer movement and the cursor hides with it. In the score viewer and
+      exercise play the overlay has a page bubble at the top ("Page N of T",
+      "Pages N-M of T" while several pages show side by side), also outside
+      fullscreen, that follows page turns, fades with the overlay and opens
+      the pages sheet; setlist and routine play show their own bubble
+      (name and "N of M") instead. In routine and exercise play the practice
+      toolbar at the bottom (previous, title, timer, next) intentionally
+      stays visible in
       fullscreen, with and without a score. Exercises without a score show a
       text card instead, there F/F11/Esc work too but the app bar, toolbar
       and cursor intentionally stay. Leaving the
@@ -518,7 +525,7 @@ platform_features:
       fills more of the screen with only a thin cream border left, both
       pages, and staff lines and text are as sharp as without the crop
       (`zoom` both). The View options button (tune icon, top right; on
-      desktop move the pointer first, it fades after 3 s) toggles both
+      desktop move the pointer first, it fades after 2 s) toggles both
       switches in the open viewer and Settings shows the change. Turning
       Crop page margins on there adds a "Crop this score" row (on by
       default) and moves Done down: look again before the next tap, a tap at
@@ -532,7 +539,10 @@ platform_features:
       and while an import is half done exits cleanly; the next start shows the
       library with all data and no broken scores. Files of a half done import
       wizard are kept as scores with their file names as titles, that is
-      intended.
+      intended. Strokes drawn right before closing, without Done, a page turn
+      or leaving the page, are there after the next start: in the viewer's
+      annotation mode closed with the close button, on Edit score > Annotate
+      closed with Cmd+Q / Alt+F4.
   - id: lifecycle.practice_timer
     platforms: [ macos, linux, android, ios, windows ]
     via: practice_timer.dart (mobile stops ticking and checks the gap on return, desktop keeps counting)
@@ -558,8 +568,13 @@ platform_features:
       and "Prev page" to a CC via learn mode. In a multi-page score the mapped
       messages turn pages both ways, a held CC turns only once. The mapping
       survives an app restart and the device reconnects (listed under
-      Remembered while away); Disconnect and Forget remove the mapping and
-      stop the reconnecting.
+      Remembered while away). With the MIDI Devices page open, the device
+      going away and reconnecting on its own (`midi stop`, then `midi start`;
+      Linux can't remove its VirMIDI device, skip this part there) shows on
+      that page as it happens, without leaving and reopening it. Disconnect
+      on the device's page asks first, the button shows "Disconnecting" and
+      is disabled until the device is disconnected, then the page closes. Disconnect and Forget remove the mapping and stop the
+      reconnecting.
   - id: midi.bluetooth_unavailable
     platforms: [ macos, linux, android, ios, windows ]
     via: flutter_midi_command, midi_repository.dart
@@ -676,8 +691,10 @@ feature_suite:
           in filled boxes. Source link: the link button is disabled while the
           name is empty, emptying the name hides the open button and saves no
           link, retyping the name brings the link back; clearing the link in
-          the dialog turns Save into Remove. Tapping (mouse and touch) into a
-          text field that has no focus selects its whole value, so typing
+          the dialog turns Save into Remove. Typing a source with spaces
+          (e.g. "Real Book 2") keeps every space while typing, also right
+          after a pause. Tapping (mouse and touch) into a text field that
+          has no focus selects its whole value, so typing
           replaces it; tapping it again while focused places the caret, and
           dragging over it selects what was dragged. The bottom only shows
           Next/Done while importing, there is no Delete button in the form.
@@ -720,7 +737,7 @@ feature_suite:
       - id: viewer.view_options
         test: >-
           The View options button (tooltip "View options", top right, hidden
-          while annotating; on desktop it fades with the overlay 3 s after the
+          while annotating; on desktop it fades with the overlay 2 s after the
           last pointer movement even outside fullscreen, move the pointer to
           bring it back) opens a
           dialog with Gradual page turns, Match paper color and Crop page
@@ -754,6 +771,45 @@ feature_suite:
           Done. Pen strokes, shape snapping and dragging or pasting a lasso
           selection stop at the cropped edge. With cropping off again the
           strokes are where they were drawn.
+      - id: viewer.page_sheet
+        inputs: [ touch, mouse ]
+        test: >-
+          In the score viewer and in exercise play: swiping up (a fast fling,
+          not while annotating) and tapping the page bubble at the top ("Page
+          N of T", "Pages N-M of T" with several pages side by side; desktop
+          only, it fades with the overlay) open the pages sheet: the score
+          title, a drag handle and a row of page thumbnails labelled with
+          their numbers, the shown page(s) framed, scrolled so the current
+          page is visible in a long score. Tapping a thumbnail jumps there and
+          closes the sheet, the bubble follows. Expand (arrow up in the
+          header) and dragging the header up switch to a grid of all pages at
+          almost full height, scrolled to the current page; Collapse and
+          dragging down return to the row, dragging further down closes the
+          sheet. A one-page score, a narrow window (`window --size 390x844`)
+          and a low one (`window --size 1280x420`) lay out without overflow
+          in both states. Setlist and routine play keep their own sheet (see
+          setlists.play).
+      - id: viewer.bookmarks
+        test: >-
+          The demo's Bach prelude has a bookmark "Ending" on page 2, The
+          Entertainer "Intro" on page 1 and one without a name on page 2:
+          their pages sheets show them before anything is changed. Each
+          thumbnail in the pages sheet (viewer.page_sheet) has a ribbon at its
+          top right (tooltip "Bookmark page"). It opens "Bookmark page
+          N" with an optional name field that is not focused at first, Cancel
+          and Save. Save with a name: the ribbon fills and the label reads
+          "N • <name>"; save another page without a name: only its number.
+          Tapping a filled ribbon ("Edit bookmark") edits the name or
+          offers Remove, which empties the ribbon. Once the score has a
+          bookmark, the header shows "Show bookmarked pages only": it limits
+          the sheet to the bookmarked pages (row and expanded grid), tapping
+          one jumps there, "Show all pages" undoes it; the choice applies to
+          every score and survives a restart, a score without bookmarks
+          shows all pages and no filter button. Bookmarks belong to their
+          score: other scores don't show them, they survive a restart, show
+          the same in exercise play of a linked score, and deleting the
+          score removes them (sqlite: no `score_bookmarks` rows left for it,
+          see the Linux guide).
       - id: viewer.broken_pdf
         test: A damaged PDF shows "This PDF could not be opened." instead of crashing.
       - id: viewer.last_opened
@@ -811,6 +867,13 @@ feature_suite:
         test: >-
           Create (empty name not allowed), rename via menu and title, delete
           with the confirmation text that scores are kept, search, bulk delete.
+          Duplicate in a setlist's menu asks for a name in "Duplicate
+          setlist", prefilled with "<name> (copy)" (empty disables Duplicate,
+          Cancel creates nothing); the copy has the same scores in the same
+          order, duplicates included, and changing it leaves the original
+          alone. Bulk Duplicate copies every selected setlist without asking,
+          named "<name> (copy)", with the toast "Duplicated N setlists"
+          ("1 setlist" for one).
       - id: setlists.entries
         test: >-
           Add scores (dialog Add disabled until selection), reorder by drag,
@@ -822,23 +885,33 @@ feature_suite:
           (a fast fling) opens the sequence sheet to jump, the bubble shows
           name and position and doesn't cover the back and View options
           buttons, also with a long score title in a narrow window
-          (`window --size 390x844`).
+          (`window --size 390x844`). The bubble opens the sheet too. The
+          sheet expands like the pages sheet (viewer.page_sheet: Expand
+          button and header drag, a grid scrolled to the current entry,
+          Collapse) and jumps from the grid; unplayable entries stay dimmed
+          there. Same sheet in routine play. The score viewer's page bubble
+          and pages sheet are not shown in setlist and routine play.
   - area: Practice
     tests:
       - id: practice.routines
         test: >-
           Create, edit (add exercises, also "Create from score" in the add
           dialog, reorder, target minutes digits only, default score),
-          duplicate, delete routines (Edit routine app bar menu, the
-          exercises stay, Create only shows when creating); bulk duplicate
+          duplicate (asks for a name in "Duplicate routine", prefilled with
+          "<name> (copy)", Cancel creates nothing), delete routines (Edit
+          routine app bar menu, the exercises stay, Create only shows when
+          creating); bulk duplicate
+          (no name dialog, "<name> (copy)", toast "Duplicated N routines")
           and delete; search and filter rows (instrument and tags, source via
           "Add filter"); detail
           page shows progress and Start over works. The "Practiced today"
           card opens the statistics.
       - id: practice.exercises
         test: >-
-          Create exercises with import/link scores (drag and drop too), edit
-          score titles (empty shows "Title is required"), reorder scores,
+          Create exercises with import/link scores (drag and drop too; linked
+          library scores show in the Scores pane right away, no spinner
+          stays), edit score titles (empty shows "Title is required"),
+          reorder scores,
           View opens a score for annotating, Change file to a non-PDF shows
           "Unsupported file type!", unlink library scores vs delete owned
           scores, exercise tags, categories (create, rename to an existing
@@ -913,13 +986,13 @@ feature_suite:
         test: About shows the right version and licenses (incl. Roboto).
       - id: data.export_import_roundtrip
         test: >-
-          Set an arranger on a score (the demo has none), export, Delete
-          local data (confirmation text, everything gone, "Successfully
-          deleted all local data!"), import the export: the library is
-          complete again, the
-          arranger (also searchable), the exercise difficulties and the Hanon
-          exercise's source link are back and export_diff against the first
-          export matches. The imported scores are processed again (sqlite: no
+          Set an arranger on a score (the demo has none) and rename the
+          Bach prelude's "Ending" bookmark, export, Delete local data
+          (confirmation text, everything gone, "Successfully deleted all
+          local data!"), import the export: the library is complete again,
+          the arranger (also searchable), the demo's bookmarks with the new
+          name, the exercise difficulties and the Hanon exercise's source
+          link are back and export_diff against the first export matches. The imported scores are processed again (sqlite: no
           score with an empty processing_version, see the Linux guide).
       - id: data.reimport_merges
         test: >-
@@ -932,7 +1005,10 @@ feature_suite:
           Back arrows everywhere return sensibly; Esc closes dialogs and leaves
           fullscreen, annotation and selection mode (it doesn't leave pages);
           system back (driver `back`) on a non-library tab goes to Library;
-          deep pages survive window resizes.
+          deep pages survive window resizes. Choice dialogs (the "Add field"
+          picker of Edit score and Edit exercise, Separate/Single exercises)
+          scroll instead of overflowing in a low window (`window --size
+          900x360`) and still pick the tapped option.
       - id: robust.large_library
         test: >-
           Import ~40 PDFs at once (duplicate the demo PDFs): infinite scroll,

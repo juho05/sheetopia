@@ -105,6 +105,10 @@ def score_model(entry, strokes, score_type, source="", tags=(), genres=(),
             "instruments": entry["instruments"],
             "genres": list(genres),
             "annotations": {str(page): s for page, s in sorted(strokes.items())},
+            "bookmarks": [
+                {"index": page, "label": label}
+                for page, label in sorted(entry.get("bookmarks", {}).items())
+            ],
         },
     }
 

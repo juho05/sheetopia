@@ -31,7 +31,8 @@ Re-importing updates existing items instead of duplicating them.
 ## Contents
 
 19 scores across 7 instruments (piano, voice, guitar, violin, cello, flute, trumpet) and 8 genres, 8 coloured tags, 5
-setlists, and 6 scores carrying handwritten-looking annotations. Two scores are multi-page so page turning can be shown.
+setlists, and 6 scores carrying handwritten-looking annotations. Two scores are multi-page so page turning can be shown,
+both with page bookmarks (one without a name).
 
 Practice: 6 exercise-only scores (scales, arpeggios, cadences, chromatic scale, violin bowing), 4 of them annotated, 14 exercises in 4
 categories with 4 exercise tags (all but the two reading exercises with a difficulty), 5 routines, and 14 months of
@@ -48,7 +49,7 @@ Scores are dated so the library grid opens on the Bach prelude, `days` in `libra
 | file             | purpose                                                   |
 |------------------|-----------------------------------------------------------|
 | `ly/`            | LilyPond sources, one per score, sharing `ly/common.ily`  |
-| `library.py`     | scores, tags, setlists, annotations, practice content     |
+| `library.py`     | scores, tags, setlists, annotations, bookmarks, practice  |
 | `annotations.py` | freehand stroke generation in the app's stroke format     |
 | `strokes/`       | strokes drawn in the app, copied from an export           |
 | `build.py`       | engraves the PDFs and writes the archive                  |

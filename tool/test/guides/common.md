@@ -156,7 +156,7 @@ Agents reported these before. They are how the app works, don't report them:
   each logged at Debug as `Processed score <id> (...)`. A score opened
   before that has no paper colour or crop yet, reopen it.
 - The score viewer's top-right View options button fades with the overlay
-  on desktop, 3 s after the last pointer movement, even outside
+  on desktop, 2 s after the last pointer movement, even outside
   fullscreen. Move the pointer to bring it back. The back button stays.
 - The library lists fewer scores than the demo library holds: its exercise
   only scores (count in `$RUN/logs/demo-library.log`) show only under their

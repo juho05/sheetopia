@@ -132,6 +132,20 @@ void main() {
     expect(scores.where((s) => s.annotations != null), isNotEmpty);
     expect(scores.where((s) => s.type == ScoreType.exercise), isNotEmpty);
 
+    final bookmarks = await db.managers.scoreBookmarksTable.get();
+    final archivedBookmarks = [
+      for (final s in archived("scores.json"))
+        for (final b in s["metadata"]["bookmarks"] as List)
+          (score: s["id"] as String, page: b["index"] as int),
+    ];
+    expect(archivedBookmarks, isNotEmpty);
+    expect(
+      bookmarks.map((b) => (score: b.score, page: b.page)),
+      unorderedEquals(archivedBookmarks),
+    );
+    expect(bookmarks.where((b) => b.label == null), isNotEmpty);
+    expect(bookmarks.where((b) => b.label != null), isNotEmpty);
+
     final tags = await db.managers.tagsTable.get();
     expect(tags, hasLength(archived("tags.json").length));
     expect(tags.where((t) => t.type == TagType.exercise), isNotEmpty);
@@ -177,17 +191,19 @@ void main() {
     );
     expect(imported.where((e) => e.sourceLink != null), isNotEmpty);
 
-    final entries = archived(
-      "practice_routines.json",
-    ).fold<int>(0, (sum, r) => sum + (r["entries"] as List).length);
+    final entries = archived("practice_routines.json")
+        .fold<int>(0, (sum, r) => sum + (r["entries"] as List).length);
     expect(await db.managers.practiceRoutineEntriesTable.count(), entries);
   });
 
   test("re-importing the demo library changes nothing", skip: skip, () async {
     expect(await repo.import(), isTrue);
     final before = await db.managers.practiceRecordsTable.count();
+    final bookmarks = await db.managers.scoreBookmarksTable.count();
+    expect(bookmarks, isNonZero);
     expect(await repo.import(), isTrue);
     expect(await db.managers.practiceRecordsTable.count(), before);
+    expect(await db.managers.scoreBookmarksTable.count(), bookmarks);
     expect(
       await db.managers.scoresTable.count(),
       archived("scores.json").length,
