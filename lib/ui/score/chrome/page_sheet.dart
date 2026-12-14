@@ -27,8 +27,9 @@ class PageSheet extends StatelessWidget {
     required String title,
     required PdfViewModel pages,
   }) {
-    return showModalBottomSheet<void>(
-      context: context,
+    return SequenceSheet.showModal(
+      context,
+      itemCount: pages.shownPages.totalCount,
       builder: (context) => PageSheet._(title: title, pages: pages),
     );
   }
@@ -46,9 +47,9 @@ class PageSheet extends StatelessWidget {
         final shown = pages.shownPages;
         return SequenceSheet(
           title: title,
-          counter: pageCounter(shown),
           itemCount: shown.totalCount,
           currentIndex: shown.first,
+          labelLines: 1,
           itemBuilder: (context, index) {
             final page = document!.pages[index];
             return SequenceSheetTile(

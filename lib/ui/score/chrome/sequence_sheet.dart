@@ -8,10 +8,15 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/data/repositories/scores/score.dart';
+import 'package:sheetopia/ui/common/optional_tooltip.dart';
 import 'package:sheetopia/ui/home/thumbnail.dart';
+
+const double _spacing = 12;
+const double _horizontalPadding = 16;
 
 class SequenceSheetItem {
   final Score? score;
@@ -25,21 +30,53 @@ class SequenceSheetItem {
 
 class SequenceSheet extends StatefulWidget {
   final String title;
-  final String counter;
   final int itemCount;
 
   final int currentIndex;
+
+  final int labelLines;
 
   final Widget Function(BuildContext context, int index) itemBuilder;
 
   const SequenceSheet({
     super.key,
     required this.title,
-    required this.counter,
     required this.itemCount,
     required this.currentIndex,
+    this.labelLines = SequenceSheetTile.maxLabelLines,
     required this.itemBuilder,
   });
+
+  static const int minimumWidthEntries = 4;
+  static const double maximumWidth =
+      _horizontalPadding +
+      7 * (SequenceSheetTile.thumbnailWidth + _spacing) +
+      0.4 * SequenceSheetTile.thumbnailWidth;
+
+  static double widthFor(int itemCount) {
+    final entries = math.max(itemCount, minimumWidthEntries);
+    return math.min(
+      maximumWidth,
+      2 * _horizontalPadding +
+          entries * (SequenceSheetTile.thumbnailWidth + _spacing) -
+          _spacing,
+    );
+  }
+
+  static Future<void> showModal(
+    BuildContext context, {
+    required int itemCount,
+    required WidgetBuilder builder,
+  }) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      clipBehavior: Clip.antiAlias,
+      constraints: BoxConstraints(maxWidth: widthFor(itemCount)),
+      builder: builder,
+    );
+  }
 
   static Future<void> show(
     BuildContext context, {
@@ -48,14 +85,14 @@ class SequenceSheet extends StatefulWidget {
     required int currentIndex,
     required void Function(int index) onSelect,
   }) {
-    return showModalBottomSheet<void>(
-      context: context,
+    return showModal(
+      context,
+      itemCount: items.length,
       builder: (context) {
         final theme = Theme.of(context);
         final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
         return SequenceSheet(
           title: title,
-          counter: "${currentIndex + 1} of ${items.length}",
           itemCount: items.length,
           currentIndex: currentIndex,
           itemBuilder: (context, index) {
@@ -102,85 +139,366 @@ class SequenceSheet extends StatefulWidget {
 }
 
 class _SequenceSheetState extends State<SequenceSheet> {
-  static const double _spacing = 12;
-  static const double _horizontalPadding = 16;
+  static const double _headerHeight = 56;
+  static const double _tileHeight = SequenceSheetTile.thumbnailHeight + 56;
+  static const double _expandedSize = 0.96;
+  static const double _sizeTolerance = 0.001;
+  static const double _flingVelocity = 700;
+  static const Duration _animationDuration = Duration(milliseconds: 250);
 
-  ScrollController? _controller;
+  final _sheetController = DraggableScrollableController();
+  final _rowKey = GlobalKey();
+  ScrollController? _rowController;
+  ScrollController? _scrollController;
+
+  double _collapsedSize = 0;
+  List<double>? _snapSizes;
+  bool _canExpand = false;
+  int _columnCount = 1;
+  double _gridTileHeight = _tileHeight;
+  double _gridEndPadding = _horizontalPadding;
+  bool _expanded = false;
+  bool _revealed = false;
+  int _pointers = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _sheetController.addListener(_onSheetChanged);
+  }
 
   @override
   void dispose() {
-    _controller?.dispose();
+    _sheetController.dispose();
+    _rowController?.dispose();
     super.dispose();
   }
 
-  double _centeredOffset(double viewportWidth) {
+  bool get _atExpandedSize =>
+      _sheetController.isAttached &&
+      _sheetController.size >= _expandedSize - _sizeTolerance;
+
+  void _onSheetChanged() {
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _onSheetChanged();
+      });
+      return;
+    }
+    final expanded = _sheetController.size > _collapsedSize + _sizeTolerance;
+    if (expanded != _expanded) {
+      setState(() {
+        _expanded = expanded;
+        _revealed = false;
+      });
+    }
+    _maybeRevealCurrent();
+  }
+
+  void _onPointerUp() {
+    _pointers = math.max(0, _pointers - 1);
+    _maybeRevealCurrent();
+  }
+
+  void _maybeRevealCurrent() {
+    if (_revealed || !_expanded || _pointers > 0 || !_atExpandedSize) return;
+    final controller = _scrollController;
+    if (controller == null || !controller.hasClients) return;
+    _revealed = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !controller.hasClients) return;
+      final position = controller.position;
+      if (position.pixels > 0) return;
+      final tileHeight = _gridTileHeight;
+      final stride = tileHeight + _spacing;
+      final rowTop = (widget.currentIndex ~/ _columnCount) * stride;
+      final visibleHeight = position.viewportDimension - _headerHeight;
+      if (rowTop + tileHeight <= visibleHeight) return;
+      final target = (rowTop - (visibleHeight - tileHeight) / 2).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      controller.animateTo(
+        target,
+        duration: _animationDuration,
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  void _animateSheetTo(double size) {
+    _sheetController.animateTo(
+      size,
+      duration: _animationDuration,
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _toggle() {
+    if (!_sheetController.isAttached) return;
+    _animateSheetTo(_expanded ? _collapsedSize : _expandedSize);
+  }
+
+  void _onHeaderDragUpdate(DragUpdateDetails details) {
+    if (!_sheetController.isAttached) return;
+    final delta = _sheetController.pixelsToSize(details.delta.dy);
+    _sheetController.jumpTo(
+      (_sheetController.size - delta).clamp(0.0, _expandedSize),
+    );
+  }
+
+  void _onHeaderDragEnd(DragEndDetails details) {
+    if (!_sheetController.isAttached) return;
+    final size = _sheetController.size;
+    final snaps = [0.0, _collapsedSize, if (_canExpand) _expandedSize];
+    final velocity = details.primaryVelocity ?? 0;
+    final double target;
+    if (velocity > _flingVelocity) {
+      target = snaps.lastWhere(
+        (snap) => snap < size - _sizeTolerance,
+        orElse: () => 0,
+      );
+    } else if (velocity < -_flingVelocity) {
+      target = snaps.firstWhere(
+        (snap) => snap > size + _sizeTolerance,
+        orElse: () => snaps.last,
+      );
+    } else {
+      target = snaps.reduce(
+        (a, b) => (a - size).abs() <= (b - size).abs() ? a : b,
+      );
+    }
+    _animateSheetTo(target);
+  }
+
+  double _initialRowOffset(double viewportWidth) {
     const width = SequenceSheetTile.thumbnailWidth;
     const stride = width + _spacing;
+    final start = _horizontalPadding + widget.currentIndex * stride;
+    if (start + width <= viewportWidth) return 0;
     final contentWidth =
         _horizontalPadding * 2 + widget.itemCount * stride - _spacing;
-    final start = _horizontalPadding + widget.currentIndex * stride;
     final offset = start + width / 2 - viewportWidth / 2;
     return offset.clamp(0.0, math.max(0.0, contentWidth - viewportWidth));
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _gridTileHeight = SequenceSheetTile.contentHeight(
+          context,
+          widget.labelLines,
+        );
+        final collapsedHeight =
+            _headerHeight + _tileHeight + _spacing + bottomInset;
+        final collapsedSize = math.min(
+          collapsedHeight / constraints.maxHeight,
+          _expandedSize,
+        );
+        if (collapsedSize != _collapsedSize || _snapSizes == null) {
+          _collapsedSize = collapsedSize;
+          _canExpand = collapsedSize < _expandedSize - _sizeTolerance;
+          _snapSizes = _canExpand ? [collapsedSize] : const [];
+          if (_sheetController.isAttached && (!_expanded || !_canExpand)) {
+            _sheetController.jumpTo(collapsedSize);
+            _onSheetChanged();
+          }
+        }
+        _columnCount = math.max(
+          1,
+          ((constraints.maxWidth - 2 * _horizontalPadding + _spacing) /
+                  (SequenceSheetTile.thumbnailWidth + _spacing))
+              .floor(),
+        );
+        final gridWidth =
+            _columnCount * (SequenceSheetTile.thumbnailWidth + _spacing) -
+            _spacing;
+        _gridEndPadding = math.max(
+          _horizontalPadding,
+          constraints.maxWidth - gridWidth - _horizontalPadding,
+        );
+        return DraggableScrollableSheet(
+          controller: _sheetController,
+          expand: false,
+          initialChildSize: _collapsedSize,
+          minChildSize: 0,
+          maxChildSize: _expandedSize,
+          snap: true,
+          snapSizes: _snapSizes,
+          builder: (context, scrollController) {
+            _scrollController = scrollController;
+            return Listener(
+              onPointerDown: (_) => _pointers++,
+              onPointerUp: (_) => _onPointerUp(),
+              onPointerCancel: (_) => _onPointerUp(),
+              child: Stack(
                 children: [
-                  Expanded(
+                  CustomScrollView(
+                    controller: scrollController,
+                    slivers: [
+                      PinnedHeaderSliver(child: _buildHeader(context)),
+                      if (_expanded)
+                        SliverPadding(
+                          padding: _gridPadding(bottomInset),
+                          sliver: SliverGrid.builder(
+                            gridDelegate: _gridDelegate,
+                            itemCount: widget.itemCount,
+                            itemBuilder: _buildItem,
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: EdgeInsets.only(
+                            bottom: _spacing + bottomInset,
+                          ),
+                          sliver: SliverToBoxAdapter(child: _buildRow()),
+                        ),
+                    ],
+                  ),
+                  if (_expanded) Offstage(child: _buildRow()),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  SliverGridDelegate get _gridDelegate =>
+      SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: _columnCount,
+        mainAxisExtent: _gridTileHeight,
+        mainAxisSpacing: _spacing,
+        crossAxisSpacing: _spacing,
+      );
+
+  EdgeInsets _gridPadding(double bottomInset) => EdgeInsets.fromLTRB(
+    _horizontalPadding,
+    0,
+    _gridEndPadding,
+    _spacing + bottomInset,
+  );
+
+  Widget _buildItem(BuildContext context, int index) => Align(
+    key: ValueKey(index),
+    alignment: Alignment.topCenter,
+    child: _buildTile(context, index),
+  );
+
+  Widget _buildTile(BuildContext context, int index) => SizedBox(
+    width: SequenceSheetTile.thumbnailWidth,
+    child: DefaultTextStyle.merge(
+      maxLines: widget.labelLines,
+      child: widget.itemBuilder(context, index),
+    ),
+  );
+
+  Widget _buildHeader(BuildContext context) {
+    final theme = Theme.of(context);
+    final sheetTheme = theme.bottomSheetTheme;
+    final handleSize = sheetTheme.dragHandleSize ?? const Size(32, 4);
+    final header = ColoredBox(
+      color:
+          sheetTheme.modalBackgroundColor ??
+          sheetTheme.backgroundColor ??
+          theme.colorScheme.surfaceContainerLow,
+      child: SizedBox(
+        height: _headerHeight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: _horizontalPadding - 4),
+                  child: OptionalTooltip(
+                    message: widget.title,
+                    triggerOnLongPress: false,
                     child: Text(
                       widget.title,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium,
                     ),
                   ),
-                  Text(
-                    widget.counter,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              SizedBox(
+                width: handleSize.width + 2 * _horizontalPadding,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    width: handleSize.width,
+                    height: handleSize.height,
+                    decoration: BoxDecoration(
+                      color:
+                          sheetTheme.dragHandleColor ??
+                          theme.colorScheme.onSurfaceVariant.withValues(
+                            alpha: 0.4,
+                          ),
+                      borderRadius: BorderRadius.circular(
+                        handleSize.height / 2,
+                      ),
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: SequenceSheetTile.thumbnailHeight + 56,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  _controller ??= ScrollController(
-                    initialScrollOffset: _centeredOffset(constraints.maxWidth),
-                  );
-                  return ListView.separated(
-                    controller: _controller,
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: _horizontalPadding,
-                    ),
-                    itemCount: widget.itemCount,
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(width: _spacing),
-                    itemBuilder: (context, index) => SizedBox(
-                      key: ValueKey(index),
-                      width: SequenceSheetTile.thumbnailWidth,
-                      child: widget.itemBuilder(context, index),
-                    ),
-                  );
-                },
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: _canExpand
+                      ? IconButton(
+                          onPressed: _toggle,
+                          tooltip: _expanded ? "Collapse" : "Expand",
+                          icon: Icon(
+                            _expanded
+                                ? Symbols.keyboard_arrow_down
+                                : Symbols.keyboard_arrow_up,
+                          ),
+                        )
+                      : null,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragUpdate: _onHeaderDragUpdate,
+      onVerticalDragEnd: _onHeaderDragEnd,
+      child: header,
+    );
+  }
+
+  Widget _buildRow() {
+    return LayoutBuilder(
+      key: _rowKey,
+      builder: (context, constraints) {
+        final controller = _rowController ??= ScrollController(
+          initialScrollOffset: _initialRowOffset(constraints.maxWidth),
+        );
+        return SizedBox(
+          height: _tileHeight,
+          child: ListView.separated(
+            controller: controller,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
+            itemCount: widget.itemCount,
+            separatorBuilder: (context, index) =>
+                const SizedBox(width: _spacing),
+            itemBuilder: (context, index) => KeyedSubtree(
+              key: ValueKey(index),
+              child: _buildTile(context, index),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -189,6 +507,32 @@ class SequenceSheetTile extends StatelessWidget {
   static const double thumbnailWidth = 120;
   static const double thumbnailHeight = 160;
   static const double _border = 4;
+  static const double _labelSpacing = 6;
+  static const double _bottomPadding = 4;
+  static const int maxLabelLines = 2;
+
+  static TextStyle? _labelStyle(ThemeData theme, bool current) => theme
+      .textTheme
+      .bodySmall
+      ?.copyWith(fontWeight: current ? FontWeight.bold : null);
+
+  static double contentHeight(BuildContext context, int labelLines) {
+    final label = TextPainter(
+      text: TextSpan(
+        text: List.filled(labelLines, "X").join("\n"),
+        style: _labelStyle(Theme.of(context), true),
+      ),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final height = label.height;
+    label.dispose();
+    return thumbnailHeight +
+        2 * _border +
+        _labelSpacing +
+        height +
+        _bottomPadding;
+  }
 
   final Widget thumbnail;
   final String label;
@@ -211,37 +555,38 @@ class SequenceSheetTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          spacing: 6,
-          children: [
-            SizedBox(
-              height: thumbnailHeight + 2 * _border,
-              child: Center(
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: current
-                          ? theme.colorScheme.primary
-                          : Colors.transparent,
-                      width: _border,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: _bottomPadding),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            spacing: _labelSpacing,
+            children: [
+              SizedBox(
+                height: thumbnailHeight + 2 * _border,
+                child: Center(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: current
+                            ? theme.colorScheme.primary
+                            : Colors.transparent,
+                        width: _border,
+                      ),
                     ),
+                    child: thumbnail,
                   ),
-                  child: thumbnail,
                 ),
               ),
-            ),
-            Text(
-              label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontWeight: current ? FontWeight.bold : null,
+              Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: _labelStyle(theme, current),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
