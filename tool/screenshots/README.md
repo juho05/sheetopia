@@ -9,12 +9,12 @@ tool/screenshots/screenshots.sh --platforms android --scenes library,filter
 ```
 
 Output: `out/<run>/screenshots/<form factor>/<scene>.png`. `--readme` copies the Linux set to `screenshots/` as
-`<scene>-<version>.png` and points `README.md` at it.
+`<scene>-<version>.png`, removes older versions and points `README.md` at it.
 
 ## Feature graphic
 
-The 1024x500 Google Play feature graphic, `out/<run>/screenshots/feature-graphic.png`, from the macOS or Linux
-`library` and `annotate` screenshots, rendered by headless Chrome or Chromium. Text at the top of
+The 1024x500 Google Play feature graphic, `out/<run>/screenshots/feature-graphic.png`, the macOS or Linux `library`
+screenshot with the score page of `annotate` in front, rendered by headless Chrome or Chromium. Text at the top of
 `cli/lib/feature_graphic.dart`. Render again without capturing:
 
 ```sh

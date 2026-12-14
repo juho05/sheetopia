@@ -8,8 +8,7 @@ import 'images.dart';
 import 'util.dart';
 
 const _title = 'Sheetopia';
-const _taglineLines = ['Your sheet music.', 'Organized, annotated, synced.'];
-const _chips = ['Annotations', 'Setlists', 'MIDI page turns', 'Practice'];
+const _taglineLines = ['Sheet music manager and viewer'];
 
 /// Form factors to take the screenshots from, first match wins, with the
 /// height of the window decoration to crop away.
@@ -44,12 +43,16 @@ Future<String?> renderFeatureGraphic(String screenshotsDir, String logDir) async
   final work = Directory(p.join(p.dirname(screenshotsDir), 'feature-graphic'));
   if (work.existsSync()) work.deleteSync(recursive: true);
   work.createSync(recursive: true);
-  for (final (from, to) in [(library, 'library.png'), (annotate, 'annotate.png')]) {
-    var image = decode(File(from).readAsBytesSync());
-    image = img.copyCrop(image, x: 0, y: crop, width: image.width, height: image.height - crop);
-    File(p.join(work.path, to)).writeAsBytesSync(encode(image));
+  img.Image read(String path) {
+    final image = decode(File(path).readAsBytesSync());
+    return img.copyCrop(image, x: 0, y: crop, width: image.width, height: image.height - crop);
   }
-  File(p.join(repoDir, 'assets', 'icon', 'sheetopia.png')).copySync(p.join(work.path, 'icon.png'));
+
+  File(p.join(work.path, 'library.png')).writeAsBytesSync(encode(read(library)));
+  File(p.join(work.path, 'page.png')).writeAsBytesSync(encode(_page(read(annotate))));
+  for (final font in ['Roboto-Regular.ttf', 'Roboto-Medium.ttf']) {
+    File(p.join(repoDir, 'assets', 'fonts', font)).copySync(p.join(work.path, font));
+  }
   final html = File(p.join(work.path, 'feature-graphic.html'))..writeAsStringSync(_html());
 
   final capture = p.join(work.path, 'capture.png');
@@ -88,51 +91,49 @@ Future<String?> renderFeatureGraphic(String screenshotsDir, String logDir) async
   return null;
 }
 
+/// Crops the screenshot to the score page, the columns that are mostly white,
+/// from the page's top edge down.
+img.Image _page(img.Image image) {
+  bool white(int x, int y) {
+    final px = image.getPixel(x, y);
+    return px.r > 245 && px.g > 245 && px.b > 245;
+  }
+
+  final columns = [
+    for (var x = 0; x < image.width; x++)
+      if (Iterable<int>.generate(image.height ~/ 8, (i) => i * 8).where((y) => white(x, y)).length > image.height ~/ 16)
+        x,
+  ];
+  if (columns.isEmpty) throw ToolException('no score page in the annotate screenshot');
+  final left = columns.first, right = columns.last;
+  final top = Iterable<int>.generate(image.height).firstWhere((y) => white(left + 4, y), orElse: () => 0);
+  return img.copyCrop(image, x: left, y: top, width: right - left + 1, height: image.height - top);
+}
+
 String _html() {
   const e = HtmlEscape();
   final tagline = _taglineLines.map(e.convert).join('<br>');
-  final chips = _chips.map((c) => '<span class="chip">${e.convert(c)}</span>').join();
   return '''
 <!doctype html>
 <html><head><meta charset="utf-8">
 <style>
+  @font-face { font-family: "Roboto"; font-weight: 400; src: url("Roboto-Regular.ttf"); }
+  @font-face { font-family: "Roboto"; font-weight: 500; src: url("Roboto-Medium.ttf"); }
   html, body { margin: 0; width: 1024px; height: 500px; overflow: hidden; }
-  body {
-    font-family: "Roboto", "Noto Sans", "Helvetica Neue", sans-serif;
-    background: radial-gradient(circle at 80% 20%, #7a12c4 0%, transparent 55%),
-                linear-gradient(160deg, #6200a7 0%, #3d0b8f 55%, #290f7d 100%);
-    position: relative; color: #fff;
-  }
-  .glow { position: absolute; width: 520px; height: 520px; border-radius: 50%;
-    background: radial-gradient(circle, rgba(185,120,255,.35), transparent 65%);
-    right: 40px; top: -40px; }
-  .left { position: absolute; left: 64px; top: 0; bottom: 0; width: 430px;
-    display: flex; flex-direction: column; justify-content: center; }
-  .brand { display: flex; align-items: center; gap: 18px; }
-  .brand img { width: 84px; height: 84px; border-radius: 20px;
-    box-shadow: 0 8px 24px rgba(0,0,0,.35); }
-  h1 { font-size: 58px; font-weight: 700; margin: 0; letter-spacing: -1px; }
-  p { font-size: 27px; line-height: 1.3; margin: 26px 0 0; font-weight: 400; color: #ece0ff; }
-  .chips { display: flex; flex-wrap: nowrap; gap: 6px; margin-top: 24px; }
-  .chip { font-size: 14px; padding: 5px 11px; white-space: nowrap; border-radius: 999px;
-    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22); }
-  .device { position: absolute; border-radius: 22px; background: #111;
-    padding: 12px; box-shadow: 0 30px 60px rgba(10,0,40,.55); }
-  .device img { display: block; border-radius: 10px; }
-  .back { left: 640px; top: 215px; transform: rotate(-4deg); }
-  .back img { width: 470px; }
-  .front { left: 480px; top: 40px; transform: rotate(-8deg); }
-  .front img { width: 500px; }
+  body { font-family: "Roboto"; background: #34107e; color: #fff; position: relative; }
+  .text { position: absolute; left: 56px; top: 64px; }
+  h1 { font-size: 60px; font-weight: 500; margin: 0; letter-spacing: -1.5px; line-height: 1; }
+  p { font-size: 24px; line-height: 1.35; margin: 18px 0 0; color: #d2c3f2; }
+  .shot { position: absolute; display: block; border-radius: 10px; }
+  .library { left: 440px; top: 48px; width: 800px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.4), 0 20px 50px rgba(10,0,40,.5); }
+  .page { left: 150px; top: 232px; width: 330px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 16px 40px rgba(10,0,40,.5); }
 </style></head>
 <body>
-  <div class="glow"></div>
-  <div class="device back"><img src="annotate.png"></div>
-  <div class="device front"><img src="library.png"></div>
-  <div class="left">
-    <div class="brand"><img src="icon.png"><h1>${e.convert(_title)}</h1></div>
-    <p>$tagline</p>
-    <div class="chips">$chips</div>
-  </div>
+  <div class="text"><h1>${e.convert(_title)}</h1><p>$tagline</p></div>
+  <img class="shot library" src="library.png">
+  <img class="shot page" src="page.png">
 </body></html>
 ''';
 }

@@ -259,15 +259,21 @@ Future<void> _capture(Target target, AppDriver driver, FormFactor formFactor, Sc
   File(file).writeAsBytesSync(encode(image));
 }
 
-/// Copies the Linux screenshots to screenshots/ and points README.md at them.
-/// Screenshots of older versions stay, git shows them as no longer used.
+/// Copies the Linux screenshots to screenshots/, removes those of other
+/// versions and points README.md at them.
 void _updateReadme(List<String> files, String version) {
   final readme = File(p.join(repoDir, 'README.md'));
+  final dir = Directory(p.join(repoDir, 'screenshots'));
   var text = readme.readAsStringSync();
   for (final file in files) {
     final name = p.basename(file);
-    File(file).copySync(p.join(repoDir, 'screenshots', name));
     final scene = name.substring(0, name.length - '-$version.png'.length);
+    final versioned = RegExp('^${RegExp.escape(scene)}-[0-9][^-]*\\.png\$');
+    for (final old in dir.listSync().whereType<File>()) {
+      final oldName = p.basename(old.path);
+      if (oldName != name && versioned.hasMatch(oldName)) old.deleteSync();
+    }
+    File(file).copySync(p.join(dir.path, name));
     text = text.replaceAll(RegExp('screenshots/${RegExp.escape(scene)}-[^"/]+\\.png'), 'screenshots/$name');
   }
   readme.writeAsStringSync(text);
