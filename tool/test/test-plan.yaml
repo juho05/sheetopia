@@ -103,6 +103,9 @@ data_verification:
   # Fields allowed to differ between the baseline export and the export after
   # an update (pattern syntax: harness/bin/export_diff.dart).
   ignore_fields: [ ]
+  # Lists whose order doesn't matter.
+  unordered_fields:
+    [ scores.tagIds, scores.metadata.instruments, scores.metadata.genres, exercises.tagIds ]
 
 # Update tests (old→new and new→next) run on these platforms. iOS has no
 # in-app updater (App Store), Linux tests the AppImage (the tar.gz has none),
@@ -758,7 +761,8 @@ feature_suite:
           margins on both pages, more padding leaves more border; the demo
           scores lose their white margins, never any notes, title or page
           number. Setlist play crops each score by its own margins, spill
-          pages (Gradual page turns) included.
+          pages included (Gradual page turns on, in a window that shows one
+          page at a time, see setlists.play).
       - id: viewer.crop_annotations
         inputs: [ stylus, mouse ]
         test: >-
@@ -881,7 +885,12 @@ feature_suite:
           empty." and Play is disabled.
       - id: setlists.play
         test: >-
-          Playing turns across score boundaries with the spill page, swipe up
+          Playing turns across score boundaries. With Gradual page turns on
+          (Settings > Page turning) and a window that shows one page at a
+          time (e.g. `window --size 600x900`, the viewer fits as many pages
+          side by side as the width allows and gradual turns work
+          differently with more), the turn on a score's last page shows the
+          top half of the next score's first page (the spill page). Swipe up
           (a fast fling) opens the sequence sheet to jump, the bubble shows
           name and position and doesn't cover the back and View options
           buttons, also with a long score title in a narrow window
@@ -889,8 +898,14 @@ feature_suite:
           sheet expands like the pages sheet (viewer.page_sheet: Expand
           button and header drag, a grid scrolled to the current entry,
           Collapse) and jumps from the grid; unplayable entries stay dimmed
-          there. Same sheet in routine play. The score viewer's page bubble
-          and pages sheet are not shown in setlist and routine play.
+          there with a crossed-out note icon and ignore taps. The demo has
+          none, make one: quit the app, `sqlite3
+          ~/.local/share/de.julianh.sheetopia/sheetopia_database.sqlite
+          "update scores set file_downloaded = 0 where title = '<a score in
+          the setlist>'"` and start it again (a synced score whose file isn't
+          downloaded yet). Same sheet in routine play. The score viewer's
+          page bubble and pages sheet are not shown in setlist and routine
+          play.
   - area: Practice
     tests:
       - id: practice.routines
@@ -961,11 +976,12 @@ feature_suite:
       - id: settings.appearance
         test: >-
           Theme System/Light/Dark switches immediately and persists. Library
-          cards: Subtitle (Composer, Arranger, "Composer, arr. Arranger"),
-          Badges (Instruments, Genres, None) and Show difficulty (off by
-          default, a coloured icon with the level as tooltip, also on exercise
-          tiles in the exercise list and routines) change the library cards,
-          setlist subtitles and exercise tiles and persist. Score viewer:
+          cards, each persists: Subtitle (Composer, Arranger, "Composer, arr.
+          Arranger") changes the library cards and setlist subtitles, Badges
+          (Instruments, Genres, None) only the library cards (exercise tiles
+          always show their instrument), Show difficulty (off by default, a
+          coloured icon with the level as tooltip) the library cards and the
+          exercise tiles in the exercise list and routines. Score viewer:
           Match paper color (off by default on Linux) fills the viewer
           background with the score's paper colour (white for the demo
           scores, cream for fixtures/paper/tinted-margins.pdf), visible in the

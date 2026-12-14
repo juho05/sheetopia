@@ -1,12 +1,17 @@
 // Compares two Sheetopia archives (the app's export format) entity by entity.
 //
 //   dart run bin/export_diff.dart <expected.zip> <actual.zip>
-//       [--ignore <pattern>]... [--json <report.json>]
+//       [--ignore <pattern>]... [--unordered <pattern>]... [--older-actual]
+//       [--json <report.json>]
 //
 // Entities are matched by `id` in every `*.json` file, score files by path
 // and SHA-256. A pattern is `<file>.<field path>` with `*` matching any one
 // segment, e.g. `scores.metadata.lastOpened` or `*.updatedAt`. List indices
-// are segments too (`practice_routines.entries.*.id`).
+// are segments too (`practice_routines.entries.*.id`). Lists matching an
+// `--unordered` pattern are compared regardless of their order.
+// `--older-actual` is for an actual archive written by an older app, which
+// ignores unknown fields on import: files and fields that none of its
+// entities have are skipped, everything else must match.
 //
 // Exits 0 when the archives match, 1 when they differ, 2 on bad input.
 
@@ -20,6 +25,8 @@ import 'package:crypto/crypto.dart';
 void main(List<String> arguments) {
   final parser = ArgParser()
     ..addMultiOption('ignore', help: 'field pattern to ignore, repeatable')
+    ..addMultiOption('unordered', help: 'pattern of a list whose order does not matter, repeatable')
+    ..addFlag('older-actual', negatable: false, help: 'skip files and fields the actual archive never has')
     ..addOption('json', help: 'write the full report as JSON to this file');
   final ArgResults args;
   try {
@@ -43,6 +50,9 @@ void main(List<String> arguments) {
   }
 
   final ignore = args.multiOption('ignore').map((p) => p.split('.')).toList();
+  final unordered = args.multiOption('unordered').map((p) => p.split('.')).toList();
+  final olderActual = args.flag('older-actual');
+  final skipped = <String>{};
   final differences = <Map<String, Object?>>[];
   final summary = <String, Map<String, int>>{};
 
@@ -59,10 +69,15 @@ void main(List<String> arguments) {
       continue; // Files only the newer app writes are fine.
     }
     if (a == null) {
-      differences.add({'kind': 'missing-file', 'path': name});
+      if (olderActual) {
+        skipped.add(entity);
+      } else {
+        differences.add({'kind': 'missing-file', 'path': name});
+      }
       continue;
     }
     final eItems = _byId(_decodeList(e)), aItems = _byId(_decodeList(a));
+    final Set<String>? known = olderActual ? {for (final item in aItems.values) ..._fieldPaths(item, [entity])} : null;
     summary[entity] = {'expected': eItems.length, 'actual': aItems.length};
     for (final id in eItems.keys) {
       final aItem = aItems[id];
@@ -70,7 +85,7 @@ void main(List<String> arguments) {
         differences.add({'kind': 'missing', 'entity': entity, 'id': id, 'label': _label(eItems[id])});
         continue;
       }
-      _compare(entity, id, [entity], eItems[id], aItem, ignore, differences);
+      _compare(entity, id, [entity], eItems[id], aItem, ignore, unordered, known, skipped, differences);
     }
     for (final id in aItems.keys.where((id) => !eItems.containsKey(id))) {
       differences.add({'kind': 'unexpected', 'entity': entity, 'id': id, 'label': _label(aItems[id])});
@@ -91,12 +106,13 @@ void main(List<String> arguments) {
     differences.add({'kind': 'unexpected-file', 'path': path});
   }
 
-  final report = {'match': differences.isEmpty, 'summary': summary, 'differences': differences};
+  final report = {'match': differences.isEmpty, 'summary': summary, if (olderActual) 'skipped': (skipped.toList()..sort()), 'differences': differences};
   if (args.option('json') != null) {
     File(args.option('json')!).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
   }
 
   summary.forEach((k, v) => stdout.writeln('$k: expected ${v['expected']}, actual ${v['actual']}'));
+  if (skipped.isNotEmpty) stdout.writeln('skipped, unknown to the older app: ${(skipped.toList()..sort()).join(', ')}');
   if (differences.isEmpty) {
     stdout.writeln('MATCH');
     exit(0);
@@ -156,13 +172,21 @@ void _compare(
   Object? expected,
   Object? actual,
   List<List<String>> ignore,
+  List<List<String>> unordered,
+  Set<String>? known,
+  Set<String> skipped,
   List<Map<String, Object?>> out,
 ) {
   if (path.length > 1 && _ignored(path, ignore)) return;
   if (expected is Map && actual is Map) {
     for (final key in {...expected.keys, ...actual.keys}) {
       if (!expected.containsKey(key)) continue; // New fields written by a newer app are fine.
-      _compare(entity, id, [...path, '$key'], expected[key], actual[key], ignore, out);
+      final field = _normalized([...path, '$key']);
+      if (known != null && !actual.containsKey(key) && !known.contains(field)) {
+        skipped.add(field);
+        continue;
+      }
+      _compare(entity, id, [...path, '$key'], expected[key], actual[key], ignore, unordered, known, skipped, out);
     }
     return;
   }
@@ -171,8 +195,19 @@ void _compare(
       out.add({'kind': 'changed', 'entity': entity, 'id': id, 'field': path.skip(1).join('.'), 'expected': '${expected.length} items', 'actual': '${actual.length} items'});
       return;
     }
+    if (path.length > 1 && _ignored(path, unordered)) {
+      final e = expected.map(jsonEncode).toList()..sort();
+      final a = actual.map(jsonEncode).toList()..sort();
+      for (var i = 0; i < e.length; i++) {
+        if (e[i] != a[i]) {
+          out.add({'kind': 'changed', 'entity': entity, 'id': id, 'field': path.skip(1).join('.'), 'expected': _short(expected), 'actual': _short(actual)});
+          return;
+        }
+      }
+      return;
+    }
     for (var i = 0; i < expected.length; i++) {
-      _compare(entity, id, [...path, '$i'], expected[i], actual[i], ignore, out);
+      _compare(entity, id, [...path, '$i'], expected[i], actual[i], ignore, unordered, known, skipped, out);
     }
     return;
   }
@@ -180,6 +215,23 @@ void _compare(
     out.add({'kind': 'changed', 'entity': entity, 'id': id, 'field': path.skip(1).join('.'), 'expected': _short(expected), 'actual': _short(actual)});
   }
 }
+
+/// The field paths of [value] with list indices as `*`.
+Iterable<String> _fieldPaths(Object? value, List<String> path) sync* {
+  if (value is Map) {
+    for (final entry in value.entries) {
+      final child = [...path, '${entry.key}'];
+      yield _normalized(child);
+      yield* _fieldPaths(entry.value, child);
+    }
+  } else if (value is List) {
+    for (final item in value) {
+      yield* _fieldPaths(item, [...path, '*']);
+    }
+  }
+}
+
+String _normalized(List<String> path) => path.map((s) => int.tryParse(s) == null ? s : '*').join('.');
 
 Object? _short(Object? value) {
   final s = jsonEncode(value);

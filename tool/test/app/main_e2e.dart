@@ -269,7 +269,8 @@ Offset _along(List<Offset> path, double t) {
 /// `pointers`: list of `{kind, points: [[x, y], ...], buttons?}`. All pointers
 /// go down together, move through their points over `durationMs` (with a move
 /// every frame, like real input) and lift after an extra `holdMs`. A single
-/// point is a tap (or a long press with `holdMs`).
+/// point is a tap (or a long press with `holdMs`). A mouse first hovers to its
+/// start, like a real one arriving there.
 Future<Map<String, Object?>> _gesture(WidgetController prober, Map<String, dynamic> args) async {
   final pointers = (args['pointers'] as List).cast<Map>();
   final duration = Duration(milliseconds: (args['durationMs'] as num?)?.toInt() ?? 300);
@@ -282,6 +283,7 @@ Future<Map<String, Object?>> _gesture(WidgetController prober, Map<String, dynam
   // as pan/zoom events and a click as a mouse click.
   final gestures = <TestGesture?>[];
   final trackpads = <int, TestPointer>{};
+  final mice = <TestGesture>[];
   for (final (i, p) in pointers.indexed) {
     var kind = _kind(p['kind'] as String?);
     if (kind == PointerDeviceKind.trackpad && paths[i].length > 1) {
@@ -298,8 +300,17 @@ Future<Map<String, Object?>> _gesture(WidgetController prober, Map<String, dynam
       // kPrimaryStylusButton is the barrel button.
       buttons: (p['buttons'] as num?)?.toInt() ?? kPrimaryButton,
     );
-    await gesture.down(paths[i].first, timeStamp: _now);
+    if (kind == PointerDeviceKind.mouse) {
+      await gesture.addPointer(location: paths[i].first, timeStamp: _now);
+      await gesture.moveTo(paths[i].first, timeStamp: _now);
+      mice.add(gesture);
+    }
     gestures.add(gesture);
+  }
+  // What the hover shows has to be built before the press hit-tests it.
+  if (mice.isNotEmpty) await SchedulerBinding.instance.endOfFrame;
+  for (final (i, g) in gestures.indexed) {
+    if (g != null) await g.down(paths[i].first, timeStamp: _now);
   }
   final moving = paths.any((p) => p.length > 1);
   if (moving) {
@@ -333,6 +344,9 @@ Future<Map<String, Object?>> _gesture(WidgetController prober, Map<String, dynam
     } else {
       await g!.up(timeStamp: _now);
     }
+  }
+  for (final m in mice) {
+    await m.removePointer(timeStamp: _now);
   }
   return {'pointers': gestures.length};
 }

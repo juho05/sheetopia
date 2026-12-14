@@ -86,7 +86,7 @@ needs the update dialog or a version check, serving a newer release from
 
 ## Starting state
 
-Before each step after setup, the orchestrator restores the state setup left (demo library imported, the settings from
+Before each step after setup, the orchestrator restores the state setup left (demo library imported by the build under test, the settings from
 `update.md` changed, test files in
 place, see your platform guide) and stops the app. Start it yourself. You
 need not clean up after your tests.
@@ -145,8 +145,14 @@ Agents reported these before. They are how the app works, don't report them:
   page, from any import (picker, drop, share), opens on the oldest pending
   score first, not on the file just added.
 - In the viewer a stylus tap starts annotating instead of turning the page.
+- On desktop the play overlay (setlist/routine bubble, View options) fades 2 s
+  after the last pointer activity. A touch tap on it while hidden hits the
+  page and turns it, as on a real touchscreen. Tap it with the mouse, which
+  hovers there first.
 - In Draw mode touch and mouse draw and don't pan, Move mode pans. A stylus
-  always draws.
+  always draws. The mode button's tooltip names the current mode ("Move" or
+  "Draw"), tapping it switches to the other one. A stylus entry starts in
+  Move mode. Zoom exists only in annotation mode.
 - Esc leaves fullscreen, annotation mode and selection mode and closes
   dialogs. It doesn't leave a page, use the back arrow.
 - Search matches the start of words, words are split at spaces only.

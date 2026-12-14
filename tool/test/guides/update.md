@@ -106,11 +106,13 @@ release (`versions.plain`, only for tests that use it) an empty file.
 - Data: export again and diff against the baseline:
   `tool/test/scripts/tool.sh export_diff <before.zip> <after.zip> --json $RUN/results/<platform>-<phase>-diff.json`
   plus one `--ignore <pattern>` per entry of `data_verification.ignore_fields`
-  in the plan. `MATCH` passes; any difference is a finding unless it is
-  clearly a legitimate migration (explain it).
-- For old → new also diff the baseline against `$RUN/demo-library.zip` and
-  report the differences as information (they show what the old version
-  changed on import).
+  and one `--unordered <pattern>` per entry of
+  `data_verification.unordered_fields` in the plan. `MATCH` passes; any
+  difference is a finding unless it is clearly a legitimate migration
+  (explain it).
+- The previous release ignores fields it doesn't know when it imports the
+  demo library, as intended. The orchestrator checks that nothing else is
+  lost (`update.demo_import`), don't report those missing fields.
 - Look at the library, a setlist, an annotated score, practice statistics,
   the page bookmarks of The Entertainer (pages sheet: swipe up or the page
   bubble in the viewer), if the version that imported the demo library had
@@ -119,7 +121,7 @@ release (`versions.plain`, only for tests that use it) an empty file.
   Check now: no update offered.
 
 If the update fails, collect the evidence (macOS `~/Library/Logs/Sheetopia/
-update.log`, the app's logs page, `requests`) and mark it failed. After an
-old → new update whose `update.install` did not pass, the orchestrator installs
-the build under test itself. After new → next, install the target build
+update.log`, the app's logs page, `requests`) and mark it failed. After old → new
+the orchestrator recreates the environment with the build under test itself,
+whether the update passed or not. After new → next, install the target build
 directly and say so in your result.

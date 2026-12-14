@@ -32,13 +32,18 @@ Two machines share the plan and run it independently:
    environment, then agents run
    setup (import demo library, baseline export) →
    old→new update (previous release → build under test, *disabled until a
-   release supports the GitHub URL override*) →
+   release supports the GitHub URL override*; the orchestrator checks that
+   the previous release's demo import only left out fields it doesn't know,
+   `update.demo_import`) →
+   current setup (only after old→new: fresh environment with the build under
+   test, demo library imported again, so it keeps fields the previous release
+   doesn't know) →
    platform features (real input and system UI) →
    feature suite (Linux only, driver build) →
    new→next update →
    upgrade message scenarios (each one more new→next update). The state
-   after setup is snapshotted and restored before every later agent, each of
-   which gets only `run.tests_per_agent` tests. Teardown is scripted.
+   after the last setup is snapshotted and restored before every later agent,
+   each of which gets only `run.tests_per_agent` tests. Teardown is scripted.
 4. **Report**: `runs/<id>/report.html` and `results.json`, generated from the
    result files.
 

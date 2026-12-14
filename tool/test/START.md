@@ -13,12 +13,12 @@ Ask all questions in one round with your question tool, as multi-select
 questions. Preselect nothing, describe each option in one short line.
 
 1. **Update tests**
-   - old→current: previous release updated to the build under test
-   - current→next: build under test updated to an imaginary next version
-   - Upgrade messages: messages shown before installing and after upgrading
+    - old→current: previous release updated to the build under test
+    - current→next: build under test updated to an imaginary next version
+    - Upgrade messages: messages shown before installing and after upgrading
 2. **Tests**
-   - Platform features: OS and plugin behaviour with real input
-   - Feature suite: the app's own logic (Linux host only)
+    - Platform features: OS and plugin behaviour with real input
+    - Feature suite: the app's own logic (Linux host only)
 3. **Platforms** (only this host's: Linux host Linux, Android and Windows,
    Mac macOS and iOS)
 
@@ -30,17 +30,18 @@ If old→current is selected, ask afterwards which release it starts from:
 - run id: `date +%Y-%m-%d_%H%M`.
 - `--set`: one per option, `=true` if selected, `=false` if not:
 
-| Option | Plan path |
-|---|---|
-| old→current | `phases.old_to_new_update.enabled` |
-| current→next | `phases.new_to_next_update.enabled` |
-| Upgrade messages | `phases.upgrade_messages.enabled` |
-| Platform features | `phases.platform_features.enabled` |
-| Feature suite | `phases.feature_suite.enabled` |
+| Option                                  | Plan path                                                 |
+|-----------------------------------------|-----------------------------------------------------------|
+| old→current                             | `phases.old_to_new_update.enabled`                        |
+| current→next                            | `phases.new_to_next_update.enabled`                       |
+| Upgrade messages                        | `phases.upgrade_messages.enabled`                         |
+| Platform features                       | `phases.platform_features.enabled`                        |
+| Feature suite                           | `phases.feature_suite.enabled`                            |
 | Linux / Android / Windows / macOS / iOS | `platforms.<linux\|android\|windows\|macos\|ios>.enabled` |
-| Start release (old→current only) | `build.previous_release=<latest or tag>` |
+| Start release (old→current only)        | `build.previous_release=<latest or tag>`                  |
 
 Before starting:
+
 - old→current: the start release must be newer than v0.7.0, older ones
   ignore the fake GitHub (prepare.sh refuses them). Otherwise tell the user
   and drop old→current.
@@ -68,9 +69,10 @@ To continue an unfinished run (usage limit, crash, aborted), run
 builds and finished steps and reruns the rest.
 
 Rules:
+
 - Only start the run. Don't run its steps yourself, and don't change app
   code or the plan.
-- A run takes hours. Progress: `tool/test/runs/<id>/logs/orchestrator.log`,
+- Progress: `tool/test/runs/<id>/logs/orchestrator.log`,
   agent transcripts in `runs/<id>/agents/`. When it ends, give the user the
   `report` path and the counts from its last line (also in
   `runs/<id>/summary.json`). Agents hitting the usage limit wait for the

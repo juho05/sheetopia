@@ -350,6 +350,11 @@ Evidence screenshots go to $runDir/screenshots/$platform/ (the screen tools' sav
 Return environmentOk=false only if the environment or app can't be used at all. Report no test results (empty list) unless something you did is clearly broken, then add an issue. In notes: only what the following agents need that the guides don't say, in a few lines.''', const [], AgentKind.update, restore: false),
       if (oldToNew)
         _StepSpec('old-to-new-update', 'Update the installed previous release $previous to v$current with the in-app updater, following the update guide (old -> new).', updateChecks, AgentKind.update, restore: false),
+      if (oldToNew)
+        _StepSpec('current-setup', '''Prepare the starting state of the $platform environment for the steps after the old -> new update. The orchestrator recreated the environment from scratch with the build under test v$current, so the app data is empty and the test files are in place (see "Starting state" in your platform guide), the old -> new update's data is gone. Unlike that data, an import by v$current keeps the demo library's fields $previous doesn't know.
+- start the app, get through first-start prompts, import the run's demo library through Settings > Import/Export > Import (the user way, native file dialog),
+- change the settings listed in the update guide ("Preparing the starting state"). No baseline export.
+Return environmentOk=false only if the environment or app can't be used at all. Report no test results (empty list) unless something you did is clearly broken, then add an issue. In notes: only what the following agents need that the guides don't say, in a few lines, keep what still applies from the notes from setup.''', const [], AgentKind.update, restore: false),
       if (enabled('platform_features'))
         for (final (i, tests) in chunks(platformTests(platform)).indexed)
           _StepSpec('platform-features-${i + 1}', '$restored\n\nRun these platform tests with the platform\'s real input and system UI. The app under test is v$current.', tests, AgentKind.platform),
@@ -408,6 +413,60 @@ Return environmentOk=false only if the environment or app can't be used at all. 
       File(p.join(runDir, 'results', '$platform-$name.json')).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(result));
     }
 
+    // The previous release's import of the demo library, compared with the
+    // baseline export. It may only leave out the fields it doesn't know.
+    Future<({Json result, Json? issue})> demoImportDiff() async {
+      final before = p.join(runDir, 'results', '$platform-old-to-new-before.zip');
+      final report = File(p.join(runDir, 'results', '$platform-old-to-new-demo-diff.json'));
+      ({Json result, Json? issue}) blocked(String why) =>
+          (result: {'id': 'update.demo_import', 'status': 'blocked', 'summary': why}, issue: null);
+      if (!File(before).existsSync()) return blocked('No baseline export ${p.basename(before)} from setup.');
+      final Json verification = plan['data_verification'] ?? const {};
+      final r = await _script('tool/test/scripts/tool.sh', [
+        'export_diff',
+        p.join(runDir, 'demo-library.zip'),
+        before,
+        '--older-actual',
+        '--json',
+        report.path,
+        for (final f in verification['ignore_fields'] ?? const []) ...['--ignore', '$f'],
+        for (final f in verification['unordered_fields'] ?? const []) ...['--unordered', '$f'],
+      ], outputFile: p.join(runDir, 'logs', 'demo-diff-$platform.log'));
+      if (r.exitCode > 1 || !report.existsSync()) return blocked('The diff failed, see logs/demo-diff-$platform.log.');
+      final Json diff = jsonDecode(report.readAsStringSync());
+      final skipped = List<String>.from(diff['skipped'] ?? const []);
+      final differences = (diff['differences'] as List).cast<Json>();
+      final left = 'Left out as unknown to $previous: ${skipped.isEmpty ? 'nothing' : skipped.join(', ')}.';
+      log('$platform: demo import diff: ${differences.length} unexpected difference(s). $left');
+      if (differences.isEmpty) {
+        return (result: {'id': 'update.demo_import', 'status': 'pass', 'summary': 'The import kept everything else. $left'}, issue: null);
+      }
+      final counts = <String, int>{};
+      for (final d in differences) {
+        final field = (d['field'] as String?)?.split('.').where((s) => int.tryParse(s) == null).join('.');
+        final key = field == null ? '${d['entity'] ?? 'files'} ${d['kind']}' : '${d['entity']}.$field';
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
+      final found = counts.entries.map((e) => '${e.key} x${e.value}').join(', ');
+      return (
+        result: {
+          'id': 'update.demo_import',
+          'status': 'fail',
+          'summary': '${differences.length} unexpected difference(s): $found. $left',
+          'evidence': [report.path],
+        },
+        issue: {
+          'title': '$previous changed the demo library on import beyond unknown fields',
+          'severity': 'major',
+          'steps': 'Setup imported demo-library.zip with $previous and exported the baseline; '
+              'export_diff demo-library.zip ${p.basename(before)} --older-actual.',
+          'expected': 'Only fields $previous doesn\'t know are missing.',
+          'actual': '$found, see ${report.path}.',
+          'evidence': [report.path],
+        },
+      );
+    }
+
     void blockRest(String reason) {
       for (final s in steps) {
         if (!results.containsKey(s.name)) save(s.name, _blocked(s.tests, reason));
@@ -432,9 +491,11 @@ Return environmentOk=false only if the environment or app can't be used at all. 
     }
 
     try {
-      // The starting state: a snapshot after setup (and old->new), recreated
-      // from scratch if any of it is missing.
-      final startDone = results.containsKey('setup') && (!oldToNew || results.containsKey('old-to-new-update'));
+      // The starting state: a snapshot after setup (and old->new with its
+      // current-setup), recreated from scratch if any of it is missing.
+      final startDone =
+          results.containsKey('setup') &&
+          (!oldToNew || results.containsKey('old-to-new-update') && results.containsKey('current-setup'));
       if (startDone && env.hasSnapshot('start')) {
         if (!await env.recover()) {
           blockRest('the $platform environment could not be provisioned, see logs/env-$platform.log');
@@ -443,6 +504,7 @@ Return environmentOk=false only if the environment or app can't be used at all. 
       } else {
         results.remove('setup');
         results.remove('old-to-new-update');
+        results.remove('current-setup');
         await env.run(['down', runDir], quiet: true);
         if (!await env.run(['provision', runDir, if (oldToNew) previous.toString()])) {
           blockRest('the $platform environment could not be provisioned, see logs/env-$platform.log');
@@ -450,7 +512,7 @@ Return environmentOk=false only if the environment or app can't be used at all. 
         }
       }
 
-      final setupNotes = (results['setup']?['notes'] ?? '').toString();
+      final setupNotes = ((results['current-setup'] ?? results['setup'])?['notes'] ?? '').toString();
       var notes = setupNotes;
       // A step that updates to another release leaves that one installed; the
       // snapshots only hold app data, so the next step needs the build under
@@ -468,6 +530,16 @@ Return environmentOk=false only if the environment or app can't be used at all. 
             return finish();
           }
           otherReleaseInstalled = false;
+        }
+        // The data the previous release imported lacks fields it doesn't
+        // know, so the steps after old->new start from a fresh import.
+        if (s.name == 'current-setup') {
+          log('$platform: recreating the environment with the build under test v$current for current-setup');
+          await env.run(['down', runDir], quiet: true);
+          if (!await env.run(['provision', runDir])) {
+            blockRest('the $platform environment could not be provisioned with v$current, see logs/env-$platform.log');
+            return finish();
+          }
         }
         if (s.restore && !await env.run(['snapshot', runDir, 'restore', 'start']) && !await env.recover()) {
           blockRest('the $platform environment could not be restored, see logs/env-$platform.log');
@@ -502,21 +574,22 @@ Its results: ${jsonEncode(previous['results'])}
 Run the whole step again; tests it already passed may be checked faster, but report every test.
 ''');
         }
+        if (s.name == 'old-to-new-update') {
+          final demo = await demoImportDiff();
+          result = {
+            ...result,
+            'results': [...?result['results'], demo.result],
+            if (demo.issue != null) 'issues': [...?result['issues'], demo.issue],
+          };
+        }
         save(s.name, result);
         if (!s.restore) {
-          if (result['environmentOk'] != true) {
+          // current-setup recreates the environment anyway.
+          if (result['environmentOk'] != true && s.name != 'old-to-new-update') {
             blockRest('${s.name} left the environment unusable: ${result['notes']}');
             return finish();
           }
-          if (s.name == 'setup') notes = (result['notes'] ?? '').toString();
-          if (s.name == 'old-to-new-update' && !_passed(result, 'update.install')) {
-            log('$platform: the update to v$current did not pass, installing it directly');
-            if (!await env.run(['install', runDir])) {
-              blockRest('installing v$current after the failed old-to-new update failed, see logs/env-$platform.log');
-              return finish();
-            }
-            notes += '\nThe old-to-new update did not pass, the orchestrator installed v$current directly over the previous release (data kept).';
-          }
+          if (s.name == 'setup' || s.name == 'current-setup') notes = (result['notes'] ?? '').toString();
           final last = steps.lastWhere((x) => !x.restore).name;
           if (s.name == last && !await env.run(['snapshot', runDir, 'save', 'start'])) {
             blockRest('saving the starting state failed, see logs/env-$platform.log');
@@ -580,6 +653,9 @@ Run the whole step again; tests it already passed may be checked faster, but rep
     ])
       t['id'].toString(): _testText(t),
     for (final Json t in plan['update_checks'] ?? const []) '${t['id']}.next': t['test'].toString(),
+    'update.demo_import':
+        'Scripted after old -> new: the previous release imported the demo library completely, its baseline export '
+        'differs from demo-library.zip only by fields that release does not know (export_diff --older-actual).',
   };
   final reportPath = _writeReport(runDir, run, chains, counts, issues, testTexts);
 
@@ -613,8 +689,6 @@ class _StepSpec {
 
   const _StepSpec(this.name, this.prompt, this.tests, this.kind, {this.restore = true, this.requires});
 }
-
-bool _passed(Json result, String testId) => ((result['results'] as List?) ?? const []).any((r) => r is Map && r['id'] == testId && r['status'] == 'pass');
 
 /// Whether the asset the platform's env script installs exists for [version].
 bool _hasInstallAsset(String runDir, String platform, String version) {
