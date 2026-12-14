@@ -882,6 +882,22 @@ void main() {
     expect(recording.saved.single[0], hasLength(1));
   });
 
+  testWidgets("clearAll saves without waiting for the save delay", (
+    tester,
+  ) async {
+    final recording = _RecordingRepo();
+    viewModel.dispose();
+    viewModel = AnnotateViewModel(repo: recording, scoreId: _scoreId);
+    draw(0, const [Offset(0.3, 0.3), Offset(0.4, 0.4)]);
+    await tester.pump(AnnotateViewModel.saveDelay);
+    recording.saved.clear();
+
+    viewModel.clearAll();
+    await tester.pump();
+
+    expect(recording.saved.single, isEmpty);
+  });
+
   testWidgets("erasing waits for the gesture to end before saving", (
     tester,
   ) async {

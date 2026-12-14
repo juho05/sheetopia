@@ -1164,6 +1164,7 @@ class AnnotateViewModel extends ChangeNotifier {
     _erasePending = null;
     _lastErasePoint = null;
     notifyListeners();
+    saveAll();
   }
 
   bool get canUndo => _undoStack.isNotEmpty;
