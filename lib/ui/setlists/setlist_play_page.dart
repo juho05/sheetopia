@@ -125,8 +125,7 @@ class _SetlistPlayPageState extends State<SetlistPlayPage> {
       onSwipeUp: _openSheet,
       topOverlay: SequenceBubble(
         name: navigation.name,
-        index: navigation.position,
-        length: navigation.length,
+        counter: "${navigation.position + 1} of ${navigation.length}",
         onTap: _openSheet,
       ),
     );

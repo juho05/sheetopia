@@ -236,6 +236,58 @@ void main() {
     });
   });
 
+  group("going to a page", () {
+    test("jumps to the page and reports the direction", () async {
+      await open(gradual: false);
+
+      viewModel.goToPage(2);
+      expect(state(), (2, false));
+      viewModel.goToPage(1);
+      expect(state(), (1, false));
+      expect(turns, [true, false]);
+    });
+
+    test("a page on screen or out of range stays put", () async {
+      pagesPerScreen = 2;
+      await open(gradual: false);
+      expect(viewModel.shownPages, (first: 0, last: 1, totalCount: 3));
+
+      viewModel.goToPage(1);
+      viewModel.goToPage(3);
+      viewModel.goToPage(-1);
+      expect(state(), (0, false));
+      expect(turns, isEmpty);
+    });
+
+    test("the half page counts as shown and is left by a jump", () async {
+      await open();
+      await next();
+      expect(viewModel.shownPages, (first: 0, last: 1, totalCount: 3));
+
+      viewModel.goToPage(1);
+      expect(state(), (1, false));
+      expect(viewModel.shownPages, (first: 1, last: 1, totalCount: 3));
+    });
+
+    test("leaving the half page for its upper page turns back", () async {
+      await open();
+      await next();
+
+      viewModel.goToPage(0);
+      expect(state(), (0, false));
+      expect(turns.last, isFalse);
+    });
+
+    test("spill pages are not shown pages", () async {
+      pagesPerScreen = 2;
+      await open(nextPath: _b, nextScoreId: "b");
+      await next();
+      await next();
+      expect(viewModel.spillDocument, isNotNull);
+      expect(viewModel.shownPages, (first: 2, last: 2, totalCount: 3));
+    });
+  });
+
   group("gradual, one page on screen", () {
     test("forward alternates between half and full pages", () async {
       await open();

@@ -17,6 +17,8 @@ abstract class ScoreFileView {
 
 typedef ShownCrop = ({String scoreId, bool excluded});
 
+typedef ShownPages = ({int first, int last, int totalCount});
+
 class ScoreFileViewController extends ChangeNotifier {
   ScoreFileView? _view;
 
@@ -25,24 +27,41 @@ class ScoreFileViewController extends ChangeNotifier {
   /// The crop exclusion of the shown document, null while unknown.
   ShownCrop? get crop => _crop;
 
+  ShownPages? _pages;
+
+  /// The pages of the shown document on screen, null while unknown.
+  ShownPages? get pages => _pages;
+
+  ScoreFileView? get view => _view;
+
   void attach(ScoreFileView view) => _view = view;
 
   void detach(ScoreFileView view) {
     if (!identical(_view, view)) return;
     _view = null;
-    _setCrop(null);
+    if (_crop == null && _pages == null) return;
+    _crop = null;
+    _pages = null;
+    _changed();
   }
 
   void reportCrop(ScoreFileView view, ShownCrop? crop) {
-    if (identical(_view, view)) _setCrop(crop);
+    if (!identical(_view, view) || crop == _crop) return;
+    _crop = crop;
+    _changed();
+  }
+
+  void reportPages(ScoreFileView view, ShownPages? pages) {
+    if (!identical(_view, view) || pages == _pages) return;
+    _pages = pages;
+    _changed();
   }
 
   bool _disposed = false;
   bool _notifyScheduled = false;
 
-  void _setCrop(ShownCrop? crop) {
-    if (_disposed || crop == _crop) return;
-    _crop = crop;
+  void _changed() {
+    if (_disposed) return;
     if (SchedulerBinding.instance.schedulerPhase !=
         SchedulerPhase.persistentCallbacks) {
       notifyListeners();

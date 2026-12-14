@@ -9,16 +9,14 @@
 import 'package:material_ui/material_ui.dart';
 
 class SequenceBubble extends StatelessWidget {
-  final String name;
-  final int index;
-  final int length;
+  final String? name;
+  final String counter;
   final void Function() onTap;
 
   const SequenceBubble({
     super.key,
-    required this.name,
-    required this.index,
-    required this.length,
+    this.name,
+    required this.counter,
     required this.onTap,
   });
 
@@ -40,19 +38,24 @@ class SequenceBubble extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 spacing: 12,
                 children: [
-                  Flexible(
-                    child: Text(
-                      name,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w500,
+                  if (name case final name?)
+                    Flexible(
+                      child: Text(
+                        name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
-                  ),
                   Text(
-                    "${index + 1} of $length",
-                    style: TextStyle(color: Colors.white.withAlpha(200)),
+                    counter,
+                    style: TextStyle(
+                      color: name == null
+                          ? Colors.white
+                          : Colors.white.withAlpha(200),
+                    ),
                   ),
                 ],
               ),

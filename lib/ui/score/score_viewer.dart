@@ -24,9 +24,12 @@ import 'package:sheetopia/ui/common/fading_overlay.dart';
 import 'package:sheetopia/ui/common/overlay_icon_button.dart';
 import 'package:sheetopia/ui/score/annotation_mode.dart';
 import 'package:sheetopia/ui/score/chrome/full_screen_button.dart';
+import 'package:sheetopia/ui/score/chrome/page_sheet.dart';
 import 'package:sheetopia/ui/score/chrome/play_session.dart';
+import 'package:sheetopia/ui/score/chrome/sequence_bubble.dart';
 import 'package:sheetopia/ui/score/chrome/view_options_dialog.dart';
 import 'package:sheetopia/ui/score/pdf_view.dart';
+import 'package:sheetopia/ui/score/pdf_viewmodel.dart';
 import 'package:sheetopia/ui/score/score_sequence.dart';
 import 'package:sheetopia/ui/score/score_viewmodel.dart';
 import 'package:sheetopia/ui/score/unsupported_file_view.dart';
@@ -204,6 +207,30 @@ class _ScoreViewerState extends State<_ScoreViewer>
     );
   }
 
+  void _openPageSheet() {
+    final pages = _viewModel.fileView.view;
+    if (pages is! PdfViewModel || pages.document == null) return;
+    PageSheet.show(context, title: _viewModel.title ?? "", pages: pages);
+  }
+
+  bool get _hasPageBubble =>
+      widget.topOverlay == null && widget.onSwipeUp == null;
+
+  Widget _buildPageBubble() {
+    final fileView = _viewModel.fileView;
+    return ListenableBuilder(
+      listenable: fileView,
+      builder: (context, _) {
+        final pages = fileView.pages;
+        if (pages == null) return const SizedBox.shrink();
+        return SequenceBubble(
+          counter: pageCounter(pages),
+          onTap: _openPageSheet,
+        );
+      },
+    );
+  }
+
   Color? get _scoreBackground =>
       _appearanceSettings.scoreBackground ? _viewModel.scoreBackground : null;
 
@@ -357,7 +384,7 @@ class _ScoreViewerState extends State<_ScoreViewer>
                                       widget.advanceOnOverflow &&
                                       (sequence?.hasPrevious ?? false),
                                   onPageTurned: _viewModel.onPageTurned,
-                                  onSwipeUp: widget.onSwipeUp,
+                                  onSwipeUp: widget.onSwipeUp ?? _openPageSheet,
                                 ),
                                 _ => UnsupportedFileView(
                                   fileType: _viewModel.fileType!,
@@ -370,9 +397,8 @@ class _ScoreViewerState extends State<_ScoreViewer>
                                     session.backButtonVisible && !annotating,
                                 child: OverlayIconButton(
                                   icon: const BackButtonIcon(),
-                                  tooltip: MaterialLocalizations.of(
-                                    context,
-                                  ).backButtonTooltip,
+                                  tooltip: MaterialLocalizations.of(context)
+                                      .backButtonTooltip,
                                   onPressed: () {
                                     AppFullScreen.setImmersive(false);
                                     context.pop();
@@ -403,6 +429,14 @@ class _ScoreViewerState extends State<_ScoreViewer>
                                             session.overlayVisible) ||
                                         _viewModel.transientChromeVisible),
                                 child: widget.topOverlay!,
+                              )
+                            else if (_hasPageBubble)
+                              FadingOverlay(
+                                visible:
+                                    !annotating &&
+                                    supportsFullScreen &&
+                                    session.overlayVisible,
+                                child: _buildPageBubble(),
                               ),
                             FullScreenButton(
                               visible: session.overlayVisible && !annotating,

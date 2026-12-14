@@ -403,13 +403,44 @@ class PdfViewModel extends ChangeNotifier implements ScoreFileView {
     notifyListeners();
   }
 
+  bool get _halfShown {
+    final total =
+        (_document?.pages.length ?? 0) + (spillDocument?.pages.length ?? 0);
+    return _gradual &&
+        _half &&
+        _forwardPageCount == 1 &&
+        _currentPageIndex + 1 < total;
+  }
+
+  /// The indices of the pages of the document on screen without spill pages.
+  ShownPages get shownPages {
+    final length = _document?.pages.length ?? 0;
+    final count = _halfShown ? 2 : max(_forwardPageCount, 1);
+    return (
+      first: _currentPageIndex,
+      last: min(_currentPageIndex + count, length) - 1,
+      totalCount: length,
+    );
+  }
+
+  void goToPage(int index) {
+    if (_turnsBlocked || index < 0 || index >= (_document?.pages.length ?? 0)) {
+      return;
+    }
+    final shown = shownPages;
+    if (!_halfShown && index >= shown.first && index <= shown.last) return;
+    final forward = index > _currentPageIndex;
+    _currentPageIndex = index;
+    _half = false;
+    _onPageTurned?.call(forward);
+    notifyListeners();
+  }
+
   void _nextPageGradual() {
     final length = _document?.pages.length ?? 0;
     final total = length + (spillDocument?.pages.length ?? 0);
-    final halfShown =
-        _half && _forwardPageCount == 1 && _currentPageIndex + 1 < total;
-    if (!halfShown) _half = false;
-    if (halfShown) {
+    if (!_halfShown) _half = false;
+    if (_halfShown) {
       if (_currentPageIndex + 1 >= length) return _overflowForward();
       _half = false;
       _currentPageIndex++;
@@ -427,11 +458,7 @@ class PdfViewModel extends ChangeNotifier implements ScoreFileView {
   }
 
   void _prevPageGradual() {
-    final length = _document?.pages.length ?? 0;
-    final total = length + (spillDocument?.pages.length ?? 0);
-    final halfShown =
-        _half && _forwardPageCount == 1 && _currentPageIndex + 1 < total;
-    if (halfShown) {
+    if (_halfShown) {
       _half = false;
     } else if (_currentPageIndex > 0) {
       _currentPageIndex--;

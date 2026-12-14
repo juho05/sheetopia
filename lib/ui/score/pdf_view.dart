@@ -436,6 +436,11 @@ class _PdfViewState extends State<PdfView> {
                 _viewModel.switching ||
                 (_viewModel.document != null && _viewModel.cropPending);
 
+            widget.controller.reportPages(
+              _viewModel,
+              loading || document == null ? null : _viewModel.shownPages,
+            );
+
             final usedPageKeys = <String>{};
 
             final annotator = _annotation.viewModel;

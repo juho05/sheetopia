@@ -8,8 +8,8 @@
 
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/data/repositories/scores/score.dart';
 import 'package:sheetopia/ui/home/thumbnail.dart';
 
@@ -25,15 +25,20 @@ class SequenceSheetItem {
 
 class SequenceSheet extends StatefulWidget {
   final String title;
-  final List<SequenceSheetItem> items;
-  final int currentIndex;
-  final void Function(int index) onSelect;
+  final String counter;
+  final int itemCount;
 
-  const SequenceSheet._({
+  final int currentIndex;
+
+  final Widget Function(BuildContext context, int index) itemBuilder;
+
+  const SequenceSheet({
+    super.key,
     required this.title,
-    required this.items,
+    required this.counter,
+    required this.itemCount,
     required this.currentIndex,
-    required this.onSelect,
+    required this.itemBuilder,
   });
 
   static Future<void> show(
@@ -45,12 +50,50 @@ class SequenceSheet extends StatefulWidget {
   }) {
     return showModalBottomSheet<void>(
       context: context,
-      builder: (context) => SequenceSheet._(
-        title: title,
-        items: items,
-        currentIndex: currentIndex,
-        onSelect: onSelect,
-      ),
+      builder: (context) {
+        final theme = Theme.of(context);
+        final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+        return SequenceSheet(
+          title: title,
+          counter: "${currentIndex + 1} of ${items.length}",
+          itemCount: items.length,
+          currentIndex: currentIndex,
+          itemBuilder: (context, index) {
+            final item = items[index];
+            final score = item.score;
+            return SequenceSheetTile(
+              label: item.title,
+              current: index == currentIndex,
+              onTap: item.playable
+                  ? () {
+                      onSelect(index);
+                      Navigator.pop(context);
+                    }
+                  : null,
+              thumbnail: score == null
+                  ? Container(
+                      width: SequenceSheetTile.thumbnailWidth,
+                      height: SequenceSheetTile.thumbnailHeight,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Icon(
+                        item.playable ? Symbols.description : Symbols.music_off,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  : Thumbnail(
+                      score: score,
+                      width: SequenceSheetTile.thumbnailWidth.toInt(),
+                      height: SequenceSheetTile.thumbnailHeight.toInt(),
+                      devicePixelRatio: devicePixelRatio,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -59,8 +102,6 @@ class SequenceSheet extends StatefulWidget {
 }
 
 class _SequenceSheetState extends State<SequenceSheet> {
-  static const double _thumbnailWidth = 120;
-  static const double _thumbnailHeight = 160;
   static const double _spacing = 12;
   static const double _horizontalPadding = 16;
 
@@ -73,18 +114,18 @@ class _SequenceSheetState extends State<SequenceSheet> {
   }
 
   double _centeredOffset(double viewportWidth) {
-    final stride = _thumbnailWidth + _spacing;
+    const width = SequenceSheetTile.thumbnailWidth;
+    const stride = width + _spacing;
     final contentWidth =
-        _horizontalPadding * 2 + widget.items.length * stride - _spacing;
+        _horizontalPadding * 2 + widget.itemCount * stride - _spacing;
     final start = _horizontalPadding + widget.currentIndex * stride;
-    final offset = start + _thumbnailWidth / 2 - viewportWidth / 2;
+    final offset = start + width / 2 - viewportWidth / 2;
     return offset.clamp(0.0, math.max(0.0, contentWidth - viewportWidth));
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -103,7 +144,7 @@ class _SequenceSheetState extends State<SequenceSheet> {
                     ),
                   ),
                   Text(
-                    "${widget.currentIndex + 1} of ${widget.items.length}",
+                    widget.counter,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -113,7 +154,7 @@ class _SequenceSheetState extends State<SequenceSheet> {
             ),
             const SizedBox(height: 12),
             SizedBox(
-              height: _thumbnailHeight + 56,
+              height: SequenceSheetTile.thumbnailHeight + 56,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   _controller ??= ScrollController(
@@ -125,90 +166,79 @@ class _SequenceSheetState extends State<SequenceSheet> {
                     padding: const EdgeInsets.symmetric(
                       horizontal: _horizontalPadding,
                     ),
-                    itemCount: widget.items.length,
+                    itemCount: widget.itemCount,
                     separatorBuilder: (context, index) =>
                         const SizedBox(width: _spacing),
-                    itemBuilder: (context, index) {
-                      final item = widget.items[index];
-                      final score = item.score;
-                      final current = index == widget.currentIndex;
-                      return SizedBox(
-                        key: ValueKey(index),
-                        width: _thumbnailWidth,
-                        child: Opacity(
-                          opacity: item.playable ? 1 : 0.4,
-                          child: InkWell(
-                            onTap: item.playable
-                                ? () {
-                                    widget.onSelect(index);
-                                    Navigator.pop(context);
-                                  }
-                                : null,
-                            borderRadius: BorderRadius.circular(6),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              spacing: 6,
-                              children: [
-                                Container(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: current
-                                          ? theme.colorScheme.primary
-                                          : Colors.transparent,
-                                      width: 4,
-                                    ),
-                                  ),
-                                  child: score == null
-                                      ? Container(
-                                          width: _thumbnailWidth,
-                                          height: _thumbnailHeight,
-                                          decoration: BoxDecoration(
-                                            color: theme
-                                                .colorScheme
-                                                .surfaceContainerHighest,
-                                            borderRadius: BorderRadius.circular(
-                                              4,
-                                            ),
-                                          ),
-                                          child: Icon(
-                                            item.playable
-                                                ? Symbols.description
-                                                : Symbols.music_off,
-                                            color: theme
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                          ),
-                                        )
-                                      : Thumbnail(
-                                          score: score,
-                                          width: _thumbnailWidth.toInt(),
-                                          height: _thumbnailHeight.toInt(),
-                                          devicePixelRatio: devicePixelRatio,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                        ),
-                                ),
-                                Text(
-                                  item.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontWeight: current
-                                        ? FontWeight.bold
-                                        : null,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+                    itemBuilder: (context, index) => SizedBox(
+                      key: ValueKey(index),
+                      width: SequenceSheetTile.thumbnailWidth,
+                      child: widget.itemBuilder(context, index),
+                    ),
                   );
                 },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class SequenceSheetTile extends StatelessWidget {
+  static const double thumbnailWidth = 120;
+  static const double thumbnailHeight = 160;
+  static const double _border = 4;
+
+  final Widget thumbnail;
+  final String label;
+  final bool current;
+  final void Function()? onTap;
+
+  const SequenceSheetTile({
+    super.key,
+    required this.thumbnail,
+    required this.label,
+    required this.current,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Opacity(
+      opacity: onTap != null ? 1 : 0.4,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          spacing: 6,
+          children: [
+            SizedBox(
+              height: thumbnailHeight + 2 * _border,
+              child: Center(
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: current
+                          ? theme.colorScheme.primary
+                          : Colors.transparent,
+                      width: _border,
+                    ),
+                  ),
+                  child: thumbnail,
+                ),
+              ),
+            ),
+            Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: current ? FontWeight.bold : null,
               ),
             ),
           ],

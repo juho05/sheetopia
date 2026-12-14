@@ -31,6 +31,8 @@ class ScoreViewModel extends ChangeNotifier {
 
   Color? get scoreBackground => _score?.backgroundColor;
 
+  String? get title => _score?.title;
+
   // incremented on every successful switch, so a reprise (same id, same file)
   // still restarts the document
   int _switchToken = 0;

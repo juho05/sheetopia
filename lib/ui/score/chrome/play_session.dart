@@ -77,7 +77,7 @@ class PlaySessionState extends State<PlaySession> with FullScreenListener {
     if (!_overlayVisible) setState(() => _overlayVisible = true);
     if (!_isDesktop) return;
     _hideOverlayTimer?.cancel();
-    _hideOverlayTimer = Timer(const Duration(seconds: 3), () {
+    _hideOverlayTimer = Timer(const Duration(seconds: 2), () {
       _hideOverlayTimer = null;
       if (mounted) setState(() => _overlayVisible = false);
     });

@@ -64,7 +64,7 @@ void main() {
     expect(session.overlayVisible, isTrue);
     expect(session.backButtonVisible, isTrue);
 
-    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 2));
     expect(session.overlayVisible, isFalse);
     // the back button only follows the overlay in full screen
     expect(session.backButtonVisible, isTrue);

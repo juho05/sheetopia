@@ -226,8 +226,7 @@ class _RoutinePlayPageState extends State<RoutinePlayPage> {
       onSwipeUp: _openSheet,
       topOverlay: SequenceBubble(
         name: _viewModel.exerciseName,
-        index: _viewModel.position,
-        length: _viewModel.length,
+        counter: "${_viewModel.position + 1} of ${_viewModel.length}",
         onTap: _openSheet,
       ),
       bottomBar: _buildToolbar(context, showScores: true),
