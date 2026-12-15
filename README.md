@@ -115,52 +115,52 @@ Visit [sheetopia-sync](https://github.com/juho05/sheetopia-sync#setup) to instal
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/library-0.8.1.png" alt="Library"><br>
+  <img src="screenshots/library-0.9.0.png" alt="Library"><br>
   <em>library</em>
 </p>
 
 <p align="center">
-  <img src="screenshots/filter-0.8.1.png" alt="Filter"><br>
+  <img src="screenshots/filter-0.9.0.png" alt="Filter"><br>
   <em>filter library by metadata</em>
 </p>
 
 <p align="center">
-  <img src="screenshots/edit_score-0.8.1.png" alt="Edit score"><br>
+  <img src="screenshots/edit_score-0.9.0.png" alt="Edit score"><br>
   <em>edit metadata</em>
 </p>
 
 <p align="center">
-  <img src="screenshots/annotate-0.8.1.png" alt="Annotations"><br>
+  <img src="screenshots/annotate-0.9.0.png" alt="Annotations"><br>
   <em>annotate scores with stylus support</em>
 </p>
 
 <p align="center">
-  <img src="screenshots/play_setlist-0.8.1.png" alt="Setlist play mode"><br>
+  <img src="screenshots/play_setlist-0.9.0.png" alt="Setlist play mode"><br>
   <em>create and play setlists</em>
 </p>
 
 <p align="center">
-  <img src="screenshots/practice_tab-0.8.1.png" alt="Practice tab"><br>
+  <img src="screenshots/practice_tab-0.9.0.png" alt="Practice tab"><br>
   <em>the separate tab for practice</em>
 </p>
 
 <p align="center">
-  <img src="screenshots/practice_routine-0.8.1.png" alt="Practice routine details page"><br>
+  <img src="screenshots/practice_routine-0.9.0.png" alt="Practice routine details page"><br>
   <em>build practice routines and track your practice time</em>
 </p>
 
 <p align="center">
-  <img src="screenshots/practice_play-0.8.1.png" alt="Practice start overlay"><br>
+  <img src="screenshots/practice_play-0.9.0.png" alt="Practice start overlay"><br>
   <em>the UI for starting an exercise</em>
 </p>
 
 <p align="center">
-  <img src="screenshots/exercise_edit-0.8.1.png" alt="Exercise edit page"><br>
+  <img src="screenshots/exercise_edit-0.9.0.png" alt="Exercise edit page"><br>
   <em>edit exercise metadata and add multiple scores</em>
 </p>
 
 <p align="center">
-  <img src="screenshots/practice_statistics-0.8.1.png" alt="Practice statistics page"><br>
+  <img src="screenshots/practice_statistics-0.9.0.png" alt="Practice statistics page"><br>
   <em>view practice statistics</em>
 </p>
 
