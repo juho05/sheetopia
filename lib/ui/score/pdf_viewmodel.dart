@@ -16,6 +16,7 @@ import 'package:sheetopia/data/repositories/logger/log.dart';
 import 'package:sheetopia/data/repositories/scores/score_bookmark.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/scores/stroke.dart';
+import 'package:sheetopia/ui/score/pdf_outline.dart';
 import 'package:sheetopia/ui/score/score_data_cache.dart';
 import 'package:sheetopia/ui/score/score_file_view.dart';
 
@@ -90,8 +91,33 @@ class PdfViewModel extends ChangeNotifier implements ScoreFileView {
   Future<void> setBookmark(String scoreId, int page, String? label) =>
       _scores.setBookmark(scoreId, page, label);
 
+  // false until the bookmarks are loaded
+  bool get documentBookmarksEmpty =>
+      _scores.bookmarksOf(_documentScoreId) != null &&
+      documentBookmarks.isEmpty;
+
+  Future<void> addBookmarks(String scoreId, List<ScoreBookmark> bookmarks) =>
+      _scores.addBookmarks(scoreId, bookmarks);
+
   Future<void> removeBookmark(String scoreId, int page) =>
       _scores.removeBookmark(scoreId, page);
+
+  final _outlines = Expando<Future<List<OutlineEntry>>>();
+
+  Future<List<OutlineEntry>> outlineOf(PdfDocument document) =>
+      _outlines[document] ??= _loadOutline(document);
+
+  static Future<List<OutlineEntry>> _loadOutline(PdfDocument document) async {
+    try {
+      return flattenOutline(
+        await document.loadOutline(),
+        document.pages.length,
+      );
+    } catch (e, st) {
+      Log.warn("Failed to load PDF outline", e: e, st: st);
+      return const [];
+    }
+  }
 
   Rect visibleRegion(PdfPage page, {bool spill = false}) =>
       _scores.visibleRegion(

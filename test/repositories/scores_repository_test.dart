@@ -185,6 +185,32 @@ void main() {
     expect(await repo.getBookmarks("a"), const [ScoreBookmark(page: 1)]);
   });
 
+  test("added bookmarks keep existing ones and mark for upload", () async {
+    await insertScore("a");
+    await repo.setBookmark("a", 2, "Solo");
+    await db.managers.scoresTable
+        .filter((f) => f.id("a"))
+        .update((o) => o(metadataUploaded: const Value(true)));
+    final updates = repo.updatedScoreIds.first;
+
+    await repo.addBookmarks("a", const [
+      ScoreBookmark(page: 0, label: " Prelude "),
+      ScoreBookmark(page: 2, label: "Gigue"),
+      ScoreBookmark(page: 3, label: " "),
+    ]);
+
+    expect(await updates, {"a"});
+    expect(await repo.getBookmarks("a"), const [
+      ScoreBookmark(page: 0, label: "Prelude"),
+      ScoreBookmark(page: 2, label: "Solo"),
+      ScoreBookmark(page: 3),
+    ]);
+    final row = await db.managers.scoresTable
+        .filter((f) => f.id("a"))
+        .getSingle();
+    expect(row.metadataUploaded, isFalse);
+  });
+
   test("score ids cover every match without join duplicates", () async {
     for (final id in ["a", "b", "c"]) {
       await insertScore(
@@ -558,33 +584,30 @@ void main() {
     );
   });
 
-  test(
-    "renaming a score keeps its composer, arranger and part of in the search text",
-    () async {
-      await insertScore("a", type: ScoreType.exercise);
-      await repo.updateScore(
-        "a",
-        title: "Title a",
-        composer: "Bach",
-        arranger: "Busoni",
-        partOf: "Partita",
-        notes: "",
-      );
+  test("renaming a score keeps its composer, arranger and part of in the search text", () async {
+    await insertScore("a", type: ScoreType.exercise);
+    await repo.updateScore(
+      "a",
+      title: "Title a",
+      composer: "Bach",
+      arranger: "Busoni",
+      partOf: "Partita",
+      notes: "",
+    );
 
-      await repo.updateScoreTitle("a", "Etude");
+    await repo.updateScoreTitle("a", "Etude");
 
-      final row = await db.managers.scoresTable
-          .filter((f) => f.id("a"))
-          .getSingle();
-      expect(row.title, "Etude");
-      expect(row.composer, "Bach");
-      expect(row.arranger, "Busoni");
-      expect(row.partOf, "Partita");
-      expect(row.searchText, " etude bach busoni partita ");
-      expect(row.metadataUploaded, isFalse);
-      expect(await repo.getScoreIds(filter: "etude"), ["a"]);
-    },
-  );
+    final row = await db.managers.scoresTable
+        .filter((f) => f.id("a"))
+        .getSingle();
+    expect(row.title, "Etude");
+    expect(row.composer, "Bach");
+    expect(row.arranger, "Busoni");
+    expect(row.partOf, "Partita");
+    expect(row.searchText, " etude bach busoni partita ");
+    expect(row.metadataUploaded, isFalse);
+    expect(await repo.getScoreIds(filter: "etude"), ["a"]);
+  });
 
   test("an unknown score type is stored and read back unchanged", () async {
     await insertScore("future", type: ScoreType.byName("from-the-future"));

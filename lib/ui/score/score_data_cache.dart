@@ -134,6 +134,9 @@ class ScoreDataCache extends ChangeNotifier {
   Future<void> setBookmark(String scoreId, int page, String? label) =>
       _scoresRepository.setBookmark(scoreId, page, label);
 
+  Future<void> addBookmarks(String scoreId, List<ScoreBookmark> bookmarks) =>
+      _scoresRepository.addBookmarks(scoreId, bookmarks);
+
   Future<void> removeBookmark(String scoreId, int page) =>
       _scoresRepository.removeBookmark(scoreId, page);
 

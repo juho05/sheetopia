@@ -104,6 +104,8 @@ need not clean up after your tests.
 - `paper/tinted-margins.pdf`: two pages of cream paper (`#F5EBCC`) with
   about 20% empty margin on every side, for Match paper color and Crop page
   margins (the demo scores are white with narrow margins),
+- `outline/collection.pdf`: five pages with a table of contents (PDF
+  outline), for importing bookmarks (the demo scores have none),
 - `demo-library.zip`: the run's demo library (also at `$RUN/demo-library.zip`),
 - `large-library.zip`: the demo library plus 300 one-page scores "Bulk score
   001" to "Bulk score 300" (325 scores), import it only where a test asks for it.

@@ -163,6 +163,8 @@ class _SequenceSheetState extends State<SequenceSheet> {
   int _columnCount = 1;
   double _gridTileHeight = _tileHeight;
   double _gridEndPadding = _horizontalPadding;
+
+  double get _rowHeight => math.max(_tileHeight, _gridTileHeight);
   bool _expanded = false;
   bool _revealed = false;
   int _pointers = 0;
@@ -318,7 +320,7 @@ class _SequenceSheetState extends State<SequenceSheet> {
           widget.labelLines,
         );
         final collapsedHeight =
-            _headerHeight + _tileHeight + _spacing + bottomInset;
+            _headerHeight + _rowHeight + _spacing + bottomInset;
         final collapsedSize = math.min(
           collapsedHeight / constraints.maxHeight,
           _expandedSize,
@@ -371,7 +373,7 @@ class _SequenceSheetState extends State<SequenceSheet> {
                           sliver: SliverGrid.builder(
                             gridDelegate: _gridDelegate,
                             itemCount: widget.itemCount,
-                            itemBuilder: _buildItem,
+                            itemBuilder: _buildTile,
                           ),
                         )
                       else
@@ -406,12 +408,6 @@ class _SequenceSheetState extends State<SequenceSheet> {
     0,
     _gridEndPadding,
     _spacing + bottomInset,
-  );
-
-  Widget _buildItem(BuildContext context, int index) => Align(
-    key: ValueKey(index),
-    alignment: Alignment.topCenter,
-    child: _buildTile(context, index),
   );
 
   Widget _buildTile(BuildContext context, int index) => SizedBox(
@@ -511,7 +507,7 @@ class _SequenceSheetState extends State<SequenceSheet> {
           initialScrollOffset: _initialRowOffset(constraints.maxWidth),
         );
         return SizedBox(
-          height: _tileHeight,
+          height: _rowHeight,
           child: ListView.separated(
             controller: controller,
             scrollDirection: Axis.horizontal,
@@ -519,10 +515,7 @@ class _SequenceSheetState extends State<SequenceSheet> {
             itemCount: widget.itemCount,
             separatorBuilder: (context, index) =>
                 const SizedBox(width: _spacing),
-            itemBuilder: (context, index) => KeyedSubtree(
-              key: ValueKey(index),
-              child: _buildTile(context, index),
-            ),
+            itemBuilder: _buildTile,
           ),
         );
       },
@@ -563,6 +556,7 @@ class SequenceSheetTile extends StatelessWidget {
 
   final Widget thumbnail;
   final String label;
+  final bool tooltip;
   final bool current;
   final void Function()? onTap;
 
@@ -570,6 +564,7 @@ class SequenceSheetTile extends StatelessWidget {
     super.key,
     required this.thumbnail,
     required this.label,
+    this.tooltip = true,
     required this.current,
     required this.onTap,
   });
@@ -606,11 +601,14 @@ class SequenceSheetTile extends StatelessWidget {
                   ),
                 ),
               ),
-              Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: _labelStyle(theme, current),
+              OptionalTooltip(
+                message: tooltip ? label : null,
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: _labelStyle(theme, current),
+                ),
               ),
             ],
           ),

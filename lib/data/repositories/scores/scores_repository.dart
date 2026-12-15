@@ -1001,9 +1001,13 @@ class ScoresRepository {
         .toList();
   }
 
-  Future<void> setBookmark(String scoreId, int page, String? label) async {
+  static String? _bookmarkLabel(String? label) {
     final trimmed = label?.trim();
-    final value = trimmed == null || trimmed.isEmpty ? null : trimmed;
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+
+  Future<void> setBookmark(String scoreId, int page, String? label) async {
+    final value = _bookmarkLabel(label);
     await _db.transaction(() async {
       await _db.managers.scoreBookmarksTable.create(
         (o) => o(score: scoreId, page: page, label: Value(value)),
@@ -1011,6 +1015,27 @@ class ScoresRepository {
           (old, excluded) =>
               ScoreBookmarksTableCompanion.custom(label: excluded.label),
         ),
+      );
+      await _markMetadataChanged([scoreId]);
+    });
+    _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
+  }
+
+  Future<void> addBookmarks(
+    String scoreId,
+    List<ScoreBookmark> bookmarks,
+  ) async {
+    if (bookmarks.isEmpty) return;
+    await _db.transaction(() async {
+      await _db.managers.scoreBookmarksTable.bulkCreate(
+        (o) => bookmarks.map(
+          (b) => o(
+            score: scoreId,
+            page: b.page,
+            label: Value(_bookmarkLabel(b.label)),
+          ),
+        ),
+        mode: InsertMode.insertOrIgnore,
       );
       await _markMetadataChanged([scoreId]);
     });

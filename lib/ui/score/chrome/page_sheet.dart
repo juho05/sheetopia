@@ -12,8 +12,11 @@ import 'package:provider/provider.dart';
 import 'package:sheetopia/data/repositories/scores/score_bookmark.dart';
 import 'package:sheetopia/data/repositories/settings/page_sheet.dart';
 import 'package:sheetopia/data/repositories/settings/settings_repository.dart';
+import 'package:sheetopia/ui/common/optional_tooltip.dart';
 import 'package:sheetopia/ui/score/chrome/bookmark_dialog.dart';
+import 'package:sheetopia/ui/score/chrome/bookmark_import_dialog.dart';
 import 'package:sheetopia/ui/score/chrome/sequence_sheet.dart';
+import 'package:sheetopia/ui/score/pdf_outline.dart';
 import 'package:sheetopia/ui/score/pdf_page_image.dart';
 import 'package:sheetopia/ui/score/pdf_viewmodel.dart';
 import 'package:sheetopia/ui/score/score_file_view.dart';
@@ -28,6 +31,8 @@ String pageLabel(int index, ScoreBookmark? bookmark) {
 }
 
 class PageSheet extends StatelessWidget {
+  static const double _compactWidth = 480;
+
   final String title;
   final PdfViewModel pages;
   final PageSheetSettings settings;
@@ -73,6 +78,16 @@ class PageSheet extends StatelessWidget {
     }
   }
 
+  Future<void> _importBookmarks(
+    BuildContext context,
+    List<OutlineEntry> outline,
+  ) async {
+    final scoreId = pages.documentScoreId;
+    final entries = await BookmarkImportDialog.show(context, entries: outline);
+    if (entries == null || entries.isEmpty) return;
+    await pages.addBookmarks(scoreId, outlineBookmarks(entries));
+  }
+
   static int _currentBookmarkIndex(List<int> bookmarked, ShownPages shown) {
     final index = bookmarked.lastIndexWhere((page) => page <= shown.last);
     return index < 0 ? 0 : index;
@@ -98,9 +113,38 @@ class PageSheet extends StatelessWidget {
           currentIndex: bookmarked == null
               ? shown.first
               : _currentBookmarkIndex(bookmarked, shown),
-          labelLines: 1,
+          labelLines: bookmarks.values.any((b) => b.label != null)
+              ? SequenceSheetTile.maxLabelLines
+              : 1,
           itemsKey: filtered,
           actions: [
+            if (document != null && pages.documentBookmarksEmpty)
+              FutureBuilder(
+                future: pages.outlineOf(document),
+                builder: (context, snapshot) {
+                  final outline = snapshot.data;
+                  if (outline == null || outline.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  const tooltip = "Import bookmarks from the table of contents";
+                  void onPressed() => _importBookmarks(context, outline);
+                  if (MediaQuery.sizeOf(context).width < _compactWidth) {
+                    return IconButton(
+                      onPressed: onPressed,
+                      tooltip: tooltip,
+                      icon: const Icon(Symbols.bookmark_add),
+                    );
+                  }
+                  return OptionalTooltip(
+                    message: tooltip,
+                    child: TextButton.icon(
+                      onPressed: onPressed,
+                      icon: const Icon(Symbols.bookmark_add),
+                      label: const Text("Import"),
+                    ),
+                  );
+                },
+              ),
             if (bookmarks.isNotEmpty)
               IconButton(
                 isSelected: filtered,
@@ -118,6 +162,7 @@ class PageSheet extends StatelessWidget {
             final bookmark = bookmarks[pageIndex];
             return SequenceSheetTile(
               label: pageLabel(pageIndex, bookmark),
+              tooltip: bookmark?.label != null,
               current: pageIndex >= shown.first && pageIndex <= shown.last,
               onTap: () {
                 pages.goToPage(pageIndex);

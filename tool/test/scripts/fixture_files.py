@@ -2,6 +2,7 @@
 """Generated E2E test files.
 
   fixture_files.py tinted <out.pdf>
+  fixture_files.py outline <out.pdf>
   fixture_files.py large-library <demo-library.zip> <out.zip> <count>
 """
 import json
@@ -12,8 +13,11 @@ import zipfile
 PAGE_W, PAGE_H = 595, 842
 
 
-def pdf(pages):
-    """pages: content streams (bytes), one A4 page each, Helvetica as /F1."""
+def pdf(pages, outline=()):
+    """pages: content streams (bytes), one A4 page each, Helvetica as /F1.
+
+    outline: (title, page index or None, children) entries.
+    """
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         None,
@@ -29,6 +33,13 @@ def pdf(pages):
         )
         kids.append(b"%d 0 R" % len(objects))
     objects[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(kids), len(kids))
+    if outline:
+        objects.append(None)
+        root = len(objects)
+        first, last = outline_items(objects, kids, outline, root)
+        objects[root - 1] = b"<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>" % (
+            first, last, len(outline))
+        objects[0] = b"<< /Type /Catalog /Pages 2 0 R /Outlines %d 0 R /PageMode /UseOutlines >>" % root
 
     out = bytearray(b"%PDF-1.4\n")
     offsets = []
@@ -41,6 +52,32 @@ def pdf(pages):
         out += b"%010d 00000 n \n" % offset
     out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
     return bytes(out)
+
+
+def pdf_string(s):
+    if s.isascii():
+        return b"(" + s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)").encode() + b")"
+    return b"<FEFF" + s.encode("utf-16-be").hex().upper().encode() + b">"
+
+
+def outline_items(objects, kids, items, parent):
+    numbers = []
+    for _ in items:
+        objects.append(None)
+        numbers.append(len(objects))
+    for i, (title, page, children) in enumerate(items):
+        d = b"<< /Title %s /Parent %d 0 R" % (pdf_string(title), parent)
+        if i > 0:
+            d += b" /Prev %d 0 R" % numbers[i - 1]
+        if i < len(items) - 1:
+            d += b" /Next %d 0 R" % numbers[i + 1]
+        if children:
+            first, last = outline_items(objects, kids, children, numbers[i])
+            d += b" /First %d 0 R /Last %d 0 R /Count %d" % (first, last, len(children))
+        if page is not None:
+            d += b" /Dest [%s /XYZ null null null]" % kids[page]
+        objects[numbers[i] - 1] = d + b" >>"
+    return numbers[0], numbers[-1]
 
 
 def text(x, y, size, s):
@@ -71,6 +108,26 @@ def tinted_page(number):
 def tinted(out):
     with open(out, "wb") as f:
         f.write(pdf([tinted_page(1), tinted_page(2)]))
+
+
+LONG_TITLE = "Variations on a theme that is far too long to fit below a thumbnail"
+
+
+def outlined(out):
+    # Five pages. Appendix has no destination, so its child moves up a level.
+    headings = ["Suite in G, Prelude", "Staendchen", "Gigue", "Variations", "Encore, Lullaby"]
+    outline = [
+        ("Suite in G", 0, [("Prelude", 0, []), ("St\u00e4ndchen", 1, []), ("Gigue", 2, [])]),
+        (LONG_TITLE, 3, []),
+        ("Encore", 4, []),
+        ("Appendix", None, [("Lullaby", 4, [])]),
+    ]
+    contents = [
+        text(72, 760, 24, "Page %d: %s" % (i + 1, heading)) + text(72, 72, 10, "Sheetopia E2E fixture")
+        for i, heading in enumerate(headings)
+    ]
+    with open(out, "wb") as f:
+        f.write(pdf(contents, outline))
 
 
 def large_library(demo, out, count):
@@ -105,6 +162,8 @@ if __name__ == "__main__":
     match sys.argv[1:]:
         case ["tinted", out]:
             tinted(out)
+        case ["outline", out]:
+            outlined(out)
         case ["large-library", demo, out, count]:
             large_library(demo, out, int(count))
         case _:

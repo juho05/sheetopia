@@ -70,8 +70,13 @@ class _FakeDocument extends Fake implements PdfDocument {
   @override
   final List<PdfPage> pages;
 
-  _FakeDocument(int pageCount)
+  final List<PdfOutlineNode> outline;
+
+  _FakeDocument(int pageCount, this.outline)
     : pages = [for (var i = 1; i <= pageCount; i++) _FakePage(i)];
+
+  @override
+  Future<List<PdfOutlineNode>> loadOutline() async => outline;
 
   @override
   Stream<PdfDocumentEvent> get events => const Stream.empty();
@@ -81,13 +86,15 @@ class _FakeDocument extends Fake implements PdfDocument {
 }
 
 class _FakeEntryFunctions extends Fake implements PdfrxEntryFunctions {
+  List<PdfOutlineNode> outline = const [];
+
   @override
   Future<PdfDocument> openFile(
     String filePath, {
     PdfPasswordProvider? passwordProvider,
     bool firstAttemptByEmptyPassword = true,
     bool useProgressiveLoading = false,
-  }) async => _FakeDocument(4);
+  }) async => _FakeDocument(4, outline);
 }
 
 class _FakeScoresRepository extends Fake implements ScoresRepository {
@@ -116,6 +123,18 @@ class _FakeScoresRepository extends Fake implements ScoresRepository {
   }
 
   @override
+  Future<void> addBookmarks(
+    String scoreId,
+    List<ScoreBookmark> bookmarks,
+  ) async {
+    for (final b in bookmarks) {
+      writes.add((scoreId, b.page, b.label));
+      this.bookmarks.putIfAbsent(b.page, () => b);
+    }
+    updates.add({scoreId});
+  }
+
+  @override
   Future<void> removeBookmark(String scoreId, int page) async {
     writes.add((scoreId, page, null));
     bookmarks.remove(page);
@@ -128,6 +147,7 @@ void main() {
   Log.level = Level.off;
 
   late PdfrxEntryFunctions originalEntryFunctions;
+  late _FakeEntryFunctions entryFunctions;
   late Database db;
   late SettingsRepository settings;
   late _FakeScoresRepository repo;
@@ -135,7 +155,7 @@ void main() {
 
   setUp(() {
     originalEntryFunctions = PdfrxEntryFunctions.instance;
-    PdfrxEntryFunctions.instance = _FakeEntryFunctions();
+    PdfrxEntryFunctions.instance = entryFunctions = _FakeEntryFunctions();
     db = Database(NativeDatabase.memory());
     settings = SettingsRepository(
       keyValueRepository: KeyValueRepository(database: db),
@@ -148,8 +168,11 @@ void main() {
     await db.close();
   });
 
-  Future<void> openSheet(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1200, 1000);
+  Future<void> openSheet(
+    WidgetTester tester, {
+    Size size = const Size(1200, 1000),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     viewModel = PdfViewModel(
@@ -184,6 +207,18 @@ void main() {
   Finder ribbonOfTile(int tile) => find.byType(BookmarkRibbon).at(tile);
 
   Finder filterButton() => find.widgetWithIcon(IconButton, Symbols.bookmarks);
+
+  Finder importButton() => find.widgetWithText(TextButton, "Import");
+
+  PdfOutlineNode node(
+    String title,
+    int pageNumber, [
+    List<PdfOutlineNode> children = const [],
+  ]) => PdfOutlineNode(
+    title: title,
+    dest: PdfDest(pageNumber, PdfDestCommand.xyz, null),
+    children: children,
+  );
 
   List<String> tileLabels(WidgetTester tester) => [
     for (final tile in tester.widgetList<SequenceSheetTile>(
@@ -312,5 +347,160 @@ void main() {
 
     expect(tileLabels(tester), ["1", "2", "3", "4"]);
     expect(settings.pageSheet.bookmarksOnly, isTrue);
+  });
+
+  testWidgets("the import button only shows with an outline", (tester) async {
+    await openSheet(tester);
+
+    expect(importButton(), findsNothing);
+  });
+
+  testWidgets("the import button only shows without bookmarks", (tester) async {
+    entryFunctions.outline = [node("Prelude", 1)];
+    repo.bookmarks[2] = const ScoreBookmark(page: 2);
+    await openSheet(tester);
+
+    expect(importButton(), findsNothing);
+  });
+
+  testWidgets("bookmarks outside the document still allow the import", (
+    tester,
+  ) async {
+    entryFunctions.outline = [node("Prelude", 1)];
+    repo.bookmarks[9] = const ScoreBookmark(page: 9);
+    await openSheet(tester);
+
+    expect(filterButton(), findsNothing);
+    expect(importButton(), findsOneWidget);
+  });
+
+  testWidgets("narrow sheets show the import button as an icon", (
+    tester,
+  ) async {
+    entryFunctions.outline = [node("Prelude", 1)];
+    await openSheet(tester, size: const Size(360, 800));
+
+    expect(importButton(), findsNothing);
+    expect(
+      find.widgetWithIcon(IconButton, Symbols.bookmark_add),
+      findsOneWidget,
+    );
+    expect(find.byTooltip("Expand"), findsOneWidget);
+  });
+
+  testWidgets("canceling the import writes nothing", (tester) async {
+    entryFunctions.outline = [node("Prelude", 1)];
+    await openSheet(tester);
+
+    await tester.tap(importButton());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Cancel"));
+    await tester.pumpAndSettle();
+
+    expect(repo.writes, isEmpty);
+    expect(importButton(), findsOneWidget);
+  });
+
+  testWidgets("the checked outline entries are imported as bookmarks", (
+    tester,
+  ) async {
+    entryFunctions.outline = [
+      node("Suite", 1, [node("Prelude", 1), node("Gigue", 3)]),
+      node("Coda", 4),
+    ];
+    await openSheet(tester);
+
+    await tester.tap(importButton());
+    await tester.pumpAndSettle();
+    expect(find.text("4 selected"), findsOneWidget);
+
+    await tester.tap(find.text("Gigue"));
+    await tester.pumpAndSettle();
+    expect(find.text("3 selected"), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, "Import"));
+    await tester.pumpAndSettle();
+
+    expect(repo.writes, [("a", 0, "Suite / Prelude"), ("a", 3, "Coda")]);
+    expect(tileLabels(tester), ["1 • Suite / Prelude", "2", "3", "4 • Coda"]);
+    expect(importButton(), findsNothing);
+  });
+
+  testWidgets("importing is disabled with no entry checked", (tester) async {
+    entryFunctions.outline = [node("Prelude", 1)];
+    await openSheet(tester);
+
+    await tester.tap(importButton());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Prelude"));
+    await tester.pumpAndSettle();
+
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, "Import"),
+    );
+    expect(button.onPressed, isNull);
+  });
+
+  testWidgets("named bookmarks get two label lines and a tooltip", (
+    tester,
+  ) async {
+    repo.bookmarks[1] = const ScoreBookmark(page: 1);
+    await openSheet(tester);
+
+    expect(DefaultTextStyle.of(tester.element(find.text("2"))).maxLines, 1);
+
+    await tester.tap(ribbonOfTile(2));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), "Coda");
+    await tester.tap(find.text("Save"));
+    await tester.pumpAndSettle();
+
+    expect(
+      DefaultTextStyle.of(tester.element(find.text("3 • Coda"))).maxLines,
+      SequenceSheetTile.maxLabelLines,
+    );
+    expect(
+      find.ancestor(of: find.text("3 • Coda"), matching: find.byType(Tooltip)),
+      findsOneWidget,
+    );
+    expect(
+      find.ancestor(of: find.text("2"), matching: find.byType(Tooltip)),
+      findsNothing,
+    );
+  });
+
+  testWidgets("expanded tiles keep one size whatever their label", (
+    tester,
+  ) async {
+    repo.bookmarks[2] = const ScoreBookmark(
+      page: 2,
+      label: "A bookmark name long enough to wrap",
+    );
+    await openSheet(tester);
+
+    await tester.tap(find.byTooltip("Expand"));
+    await tester.pumpAndSettle();
+
+    Size sizeOf(int tile) => tester.getSize(
+      find.descendant(
+        of: find.byType(SequenceSheetTile).at(tile),
+        matching: find.byType(InkWell),
+      ),
+    );
+    expect(sizeOf(0), sizeOf(2));
+  });
+
+  testWidgets("the collapsed row fits wrapped labels with larger text", (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    repo.bookmarks[2] = const ScoreBookmark(
+      page: 2,
+      label: "A bookmark name long enough to wrap",
+    );
+    await openSheet(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(SequenceSheetTile), findsWidgets);
   });
 }

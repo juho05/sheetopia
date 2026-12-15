@@ -814,6 +814,29 @@ feature_suite:
           the same in exercise play of a linked score, and deleting the
           score removes them (sqlite: no `score_bookmarks` rows left for it,
           see the Linux guide).
+      - id: viewer.bookmark_import
+        inputs: [ touch, mouse ]
+        test: >-
+          Import fixtures/outline/collection.pdf (five pages with a table of
+          contents). Its pages sheet header shows an "Import" button
+          (bookmark icon, tooltip "Import bookmarks from the table of
+          contents"); the demo scores (no table of contents) never show it.
+          It opens "Import bookmarks", all entries checked, page number on
+          the right: "Suite in G" 1, indented "Prelude" 1, "Ständchen" 2,
+          "Gigue" 3, "Variations on a theme that is far too long to fit
+          below a thumbnail" 4 (cut off), "Encore" 5 and "Lullaby" 5, not
+          indented (its parent "Appendix" points to no page and is left
+          out), "7 selected". Tapping an entry toggles it and the count,
+          with none checked Import is disabled, Cancel imports nothing.
+          Import with "Gigue" unchecked: page 1 reads "1 • Suite in G /
+          Prelude", 2 "2 • Ständchen", 3 only its number, 5 "5 • Encore /
+          Lullaby"; the Import button is gone and stays gone after a
+          restart, removing every bookmark brings it back. Labels of a
+          score with a named bookmark wrap to two lines before they are cut
+          off, the long one shows in full in a tooltip (long press, mouse
+          hover), labels without a name have no tooltip. In the expanded
+          grid all tiles are equally tall, tapping below a one-line label
+          still jumps to that page.
       - id: viewer.broken_pdf
         test: A damaged PDF shows "This PDF could not be opened." instead of crashing.
       - id: viewer.last_opened
