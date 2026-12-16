@@ -71,7 +71,9 @@ Every request re-reads your whole context, so do more per request:
   end, e.g. click a field, type, press Return. Use it whenever you know the
   next actions without looking in between.
 - Independent tool calls (a Bash check and a screenshot) go into the same
-  response.
+  response. Calls in one response run at the same time, so actions whose
+  order matters (press Home, then move the clock) go into one `batch`, one
+  Bash command or separate responses, never side by side.
 - Polling goes into one Bash call (`for i in $(seq 30); do ...; sleep 1;
   done`), never one request per check. Combine shell checks into one command.
 - Don't re-run a check whose answer can't have changed.
@@ -196,6 +198,11 @@ were given, report exactly one result:
   what happened, with screenshot paths. One test can reveal several issues.
 - `blocked`: couldn't be executed (environment, earlier failure).
 - `skipped`: deliberately not run (disabled, or not applicable, say why).
+
+Report an issue only after seeing it happen on screen. When the outcome
+depends on input having arrived (typing before closing the app or leaving
+the page), look before that last action. Something you couldn't confirm goes
+into `notes`, not `issues`.
 
 `issues` are the bugs you found, each with a severity:
 `critical` (crash, data loss, update broken), `major` (feature doesn't work),

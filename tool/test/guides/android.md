@@ -24,6 +24,10 @@ $S/android.sh clock $RUN +15m|+2h|+1d|reset   # move the emulator's clock, relat
 - Start: `$S/android.sh adb $RUN shell monkey -p de.julianh.sheetopia 1`, or
   tap the icon in the launcher (user way).
 - The clock is real time (restoring the starting state resets it).
+  `clock` offsets are relative to the host's real time, not cumulative.
+  To let time pass in the background, press Home, then move the clock in a
+  later response: a clock change while the app is still in front is
+  counted as practice time.
 - Chrome opens links directly, without first-run screens.
 
 ## The app

@@ -52,9 +52,12 @@ $S/windows_vm.sh install-exe $RUN $RUN/releases/v<version>/Sheetopia-<version>-w
 ```
 
 - Double-clicking the Start menu entry or the exe in Explorer is the user
-  way; use it where a test is about starting the app. `launch` is the way
-  to pass environment variables. An app started with `launch` isn't
-  focused: click into it before pressing keys.
+  way; use it where a test is about starting the app. Otherwise use
+  `launch`, also the way to pass environment variables. It starts the app
+  in the desktop session, but not focused and possibly behind other
+  windows: check `winstate` and click into it before pressing keys. Don't
+  start the app with `desktop $RUN 'Start-Process ...'`: the app holds that
+  call's console, so it blocks until its 120 s timeout.
 - Zip release: extract it to `C:\Users\sheetopia\sheetopia-zip`, start it
   with `launch --zip`.
 - Version: Settings > About, or `sh $RUN '(Get-Item "C:\Program
@@ -88,9 +91,13 @@ $S/windows_vm.sh install-exe $RUN $RUN/releases/v<version>/Sheetopia-<version>-w
 
 loopMIDI's driver is installed. `midi start [name]` creates a virtual MIDI
 device (default "E2E Pedal") the app sees, present until `midi stop`;
-`midi send` sends hex bytes through it. `midi start` restarts the Windows
-MIDI service, which drops the app's open MIDI connections, so start the
-device before connecting it in the app:
+`midi send` sends hex bytes through it. Windows only lists or drops the
+virtual port when its MIDI service restarts, so `midi start` and `midi stop`
+both restart it. That breaks the app's open MIDI connections without the
+device being unplugged: a device returning while the app runs can show as
+connected but receive nothing, or fail to connect. Start the device before
+connecting it in the app, and restart the app before judging a returned
+device:
 
 ```sh
 $S/windows_vm.sh midi $RUN start "E2E Pedal"

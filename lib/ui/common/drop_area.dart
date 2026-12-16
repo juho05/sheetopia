@@ -40,15 +40,26 @@ class _DropAreaState extends State<DropArea> {
 
   bool _dragging = false;
 
+  bool _routeCurrent = true;
+
+  bool get _enabled => widget.enabled && _routeCurrent;
+
   void _setDragging(bool dragging) {
     if (_dragging == dragging) return;
     setState(() => _dragging = dragging);
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    if (!_enabled) _dragging = false;
+  }
+
+  @override
   void didUpdateWidget(covariant DropArea oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.enabled) _setDragging(false);
+    if (!_enabled) _setDragging(false);
   }
 
   bool _isUnobstructed(Offset globalPosition) {
@@ -86,7 +97,7 @@ class _DropAreaState extends State<DropArea> {
         ? theme.colorScheme.primary
         : theme.colorScheme.onPrimary;
     return DropTarget(
-      enable: widget.enabled,
+      enable: _enabled,
       onDragEntered: (details) =>
           _setDragging(_isUnobstructed(details.globalPosition)),
       onDragUpdated: (details) =>

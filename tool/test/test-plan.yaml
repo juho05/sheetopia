@@ -321,7 +321,9 @@ platform_features:
       Drag PDFs from the system file manager onto the app: one PDF (library:
       "Drop to import" scrim, then the import page), several PDFs, a non-PDF,
       fake.pdf and corrupt.pdf (each a clear error, nothing imported), a mix
-      of valid and invalid (nothing imported, "Unsupported file type!"),
+      of valid and invalid (nothing imported, the error of the first invalid
+      file in drop order, e.g. "Unsupported file type!" for valid PDFs plus
+      notes.txt),
       dropping onto the Practice tab and the Exercises page (several files
       ask Separate/Single exercises, also when some are invalid, the error
       comes after the choice) and onto the Scores pane of the exercise
@@ -574,7 +576,11 @@ platform_features:
       Remembered while away). With the MIDI Devices page open, the device
       going away and reconnecting on its own (`midi stop`, then `midi start`;
       Linux can't remove its VirMIDI device, skip this part there) shows on
-      that page as it happens, without leaving and reopening it. Disconnect
+      that page as it happens, without leaving and reopening it. Windows:
+      both restart the Windows MIDI service, which leaves the running app
+      with a stale connection to the returning device, so check only that it
+      goes away and comes back on the page, and check its state (Connected,
+      Discovered) and messages after an app restart. Disconnect
       on the device's page asks first, the button shows "Disconnecting" and
       is disabled until the device is disconnected, then the page closes. Disconnect and Forget remove the mapping and stop the
       reconnecting.

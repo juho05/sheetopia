@@ -269,8 +269,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: de849b252812db9dd2300697e8da8dff0ba1c024
-      resolved-ref: de849b252812db9dd2300697e8da8dff0ba1c024
+      ref: c25a6419f349da353d98a2285e89a4cd2216b67c
+      resolved-ref: c25a6419f349da353d98a2285e89a4cd2216b67c
       url: "https://github.com/juho05/desktop_drop"
     source: git
     version: "0.9.0"

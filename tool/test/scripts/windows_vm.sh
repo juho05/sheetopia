@@ -420,6 +420,7 @@ Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall
       stop)
         vm_ps 'New-Item -ItemType File -Force C:\e2e\midi\stop | Out-Null
           for ($i = 0; $i -lt 20 -and (Test-Path C:\e2e\midi\port); $i++) { Start-Sleep -Milliseconds 250 }
+          Restart-Service midisrv -Force -ErrorAction Stop
           "MIDI device stopped"'
         ;;
       *) die "midi start|send|stop" ;;

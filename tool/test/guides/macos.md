@@ -75,8 +75,13 @@ $S/macos_vm.sh quit $RUN                             # or Cmd+Q via vnc (preferr
   becomes part of the name): pick the folder with Cmd+Shift+G first, then
   click Save.
 - Drag and drop: open the folder in Finder (`sh $RUN 'open ~/e2e/fixtures/valid'`),
-  place Finder and the app side by side and `drag` from a file to the app.
-  Several files: Cmd+click them in Finder first, then drag one of them.
+  place Finder and the app side by side (in each app's menu bar Window >
+  Move & Resize > Left for Finder, > Right for Sheetopia) and `drag` from a
+  file to the app. The drop lands where the pointer ends, so aim at the
+  target itself (e.g. the Scores pane, not the app bar above it) and check
+  with `look_mid` that it shows "Drop to import". Several files: Cmd+click
+  them in Finder first, then drag one of them. The screenshot after a drag
+  can be stale, click the app's title bar and look again.
 - Wakelock: `pmset -g assertions` lists the app's assertion while a score is
   open.
 
