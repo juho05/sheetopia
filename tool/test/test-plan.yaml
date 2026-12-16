@@ -59,7 +59,7 @@ platforms:
     host: macos
     enabled: true
     # Simulator device types. The tablet is used for iPad-only behaviour
-    # (Split View drag and drop, large layouts).
+    # (drag and drop between app windows, large layouts).
     devices: { phone: "iPhone 17", tablet: "iPad Pro 11-inch (M5)" }
   linux:
     host: linux
@@ -335,7 +335,7 @@ platform_features:
       Explorer → app window. Android: split
       screen with the Files app, long-press drag. iOS: on the iPad simulator
       (`--sim tablet`, see the iOS guide; the phone can't drag between apps),
-      Split View or Slide Over with Files, drag.
+      Files and Sheetopia windows side by side, drag.
   - id: share.receive
     platforms: [ android, ios ]
     excluded: desktop apps don't receive shares
@@ -364,11 +364,13 @@ platform_features:
       the score PDF from Edit score and from the Edit exercise score menu
       (Android/iOS, named after the title; Android: Edit score share menu >
       Share), the export .zip (iOS only), the full and the filtered log
-      (.txt, all three). macOS only has the log share. On macOS and iOS the
-      sheet's header is the app's title for the action ("Share score file",
-      "Share logs", "Export scores"), not the file name; the file itself
-      carries the name. Android's chooser always shows its own header
-      ("Sharing 1 file" and the file name), that is expected.
+      (.txt, all three). macOS only has the log share. On iOS the sheet's
+      header is the app's title for the action ("Share score file", "Share
+      logs", "Export scores"), not the file name; the file itself carries
+      the name. macOS's share menu shows the file (name, type, size) and has
+      no title (share_plus only uses it as the mail subject), and Android's
+      chooser always shows its own header ("Sharing 1 file" and the file
+      name), both are expected.
       Complete one share per kind (save to Files / share back into
       Sheetopia) and check the received file. Completing a share shows the
       success toast where the app has one (logs: "Successfully shared log!"),
@@ -506,7 +508,7 @@ platform_features:
       While a score is open the display doesn't sleep: macOS `pmset -g
       assertions`, Linux the screensaver inhibition over D-Bus, Android
       `dumpsys power | grep -i wake`, Windows `powercfg /requests`
-      (DISPLAY), iOS SpringBoard's idle timer log (see the iOS guide).
+      (DISPLAY), iOS `ios_sim.sh idle-timer` (see the iOS guide).
       Leaving the viewer releases it.
   - id: viewer.score_processing
     platforms: [ macos, linux, android, ios, windows ]
@@ -571,7 +573,9 @@ platform_features:
       Create a virtual MIDI source (see the platform guide). Settings > Page
       Turning > MIDI devices lists it; connect it, map "Next page" to a note
       and "Prev page" to a CC via learn mode. In a multi-page score the mapped
-      messages turn pages both ways, a held CC turns only once. The mapping
+      messages turn pages both ways, a held CC turns only once (use
+      fixtures/outline/collection.pdf, 5 pages: a 2-page score fits on one
+      spread in a wide window and can't turn). The mapping
       survives an app restart and the device reconnects (listed under
       Remembered while away). With the MIDI Devices page open, the device
       going away and reconnecting on its own (`midi stop`, then `midi start`;

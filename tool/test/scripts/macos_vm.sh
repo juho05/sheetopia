@@ -75,6 +75,27 @@ start_vm() { # start_vm <vm> <log file>
   wait_for_agent "$vm"
 }
 
+# tart's VNC server (Virtualization.framework) crashes when a client connects
+# about a minute or more after the previous client left (assertion in
+# -[_VZVNCServer _setupVirtualMachineAccessor], see
+# ~/Library/Logs/DiagnosticReports/tart-*.ips). Every screen action is a new
+# connection, so any pause (an agent waiting, a usage-limit wait) crashed the
+# VM. A client that stays connected for the VM's lifetime prevents that; it
+# follows the VNC address in the tart log when launchd restarts tart. Needs
+# the vnc tool compiled (e2e_tool vnc ran before).
+hold_vnc() { # hold_vnc <vm> <tart log> <hold log>
+  local label
+  label="$(launchd_label "$1").vnc"
+  launchctl remove "$label" 2>/dev/null || true
+  # shellcheck disable=SC2016
+  launchctl submit -l "$label" -o "$3" -e "$3" -- /bin/bash -c '
+    while :; do
+      url="$(grep -o "vnc://[^ ]*" "$1" 2>/dev/null | tail -1)"
+      [ -n "$url" ] && "$2" --url "$url" hold
+      sleep 5
+    done' vnc-hold "$2" "$(e2e_tool_path vnc)"
+}
+
 if [ "$CMD" = "golden" ]; then
   if tart list --quiet --source local | grep -qx "$MACOS_GOLDEN_VM"; then
     log "golden VM $MACOS_GOLDEN_VM exists, delete it first to rebuild"
@@ -150,6 +171,7 @@ case "$CMD" in
     # The VNC server's first frame is blank, take it once here.
     SHEETOPIA_VNC="$(grep -o 'vnc://[^ ]*' "$RUN/logs/tart-$NAME.log" | head -1)" \
       e2e_tool vnc screenshot "$RUN/logs/vnc-warmup-$NAME.png" >/dev/null 2>&1 || true
+    hold_vnc "$VM" "$RUN/logs/tart-$NAME.log" "$RUN/logs/vnc-hold-$NAME.log"
     # Nothing in front of the app: the golden image restores a Terminal
     # window, and Software Update notifications cover the window's top right
     # (clicking one opens System Settings). pkill, not AppleScript: scripting
@@ -268,10 +290,8 @@ case "$CMD" in
     ;;
   vnc)
     [ -f "$STATE" ] || die "VM $NAME is not up"
-    # tart can crash (an assertion in Virtualization.framework's VNC server,
-    # see ~/Library/Logs/DiagnosticReports/tart-*.ips); launchd then restarts
-    # it, the guest boots again and the VNC server gets a new port, appended
-    # to the log.
+    # If tart crashes anyway (see hold_vnc), launchd restarts it, the guest
+    # boots again and the VNC server gets a new port, appended to the log.
     url="$(grep -o 'vnc://[^ ]*' "$RUN/logs/tart-$NAME.log" 2>/dev/null | tail -1)"
     if [ -n "$url" ] && [ "$url" != "$(sed -n 's/^VNC=//p' "$STATE")" ]; then
       sed -i '' "s|^VNC=.*|VNC=$url|" "$STATE"
@@ -319,6 +339,7 @@ case "$CMD" in
     vm_exec pkill -TERM -x Sheetopia >/dev/null 2>&1 || true
     ;;
   down)
+    launchctl remove "$(launchd_label "$VM").vnc" 2>/dev/null || true
     launchctl remove "$(launchd_label "$VM")" 2>/dev/null || true
     tart stop "$VM" >/dev/null 2>&1 || true
     tart delete "$VM" >/dev/null 2>&1 || true

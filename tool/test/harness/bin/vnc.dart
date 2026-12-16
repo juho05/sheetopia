@@ -14,6 +14,8 @@
 //   key <combo>...                      e.g. return, escape, cmd+shift+g, f11
 //   type <text>                         types text, \n becomes Return
 //   size                                prints the framebuffer size
+//   hold [--every 20]                   stays connected until the server
+//                                       closes, a full frame every N seconds
 //
 // Modifier names: shift, ctrl, alt (= option), cmd (= super).
 // SHEETOPIA_VNC_KEYMAP=apple maps them for the macOS Virtualization.framework
@@ -39,6 +41,7 @@ Future<void> main(List<String> arguments) async {
     ..addOption('hold-ms', defaultsTo: '300')
     ..addOption('dx', defaultsTo: '0')
     ..addOption('dy', defaultsTo: '0')
+    ..addOption('every', defaultsTo: '20')
     ..addFlag('double', negatable: false);
   final ArgResults a;
   try {
@@ -59,6 +62,7 @@ Future<void> main(List<String> arguments) async {
     _fail('could not connect to ${uri.host}:${uri.port}: $e');
   }
 
+  if (a.rest.first == 'hold') await _hold(client, Duration(seconds: int.parse(a.option('every')!)));
   Timer(const Duration(seconds: 90), () => _fail('timed out after 90 s'));
 
   final rest = a.rest.skip(1).toList();
@@ -145,6 +149,23 @@ Future<void> main(List<String> arguments) async {
   }
   await client.close();
   exit(0);
+}
+
+/// Keeps one client connected for as long as the server runs. The macOS
+/// Virtualization.framework VNC server (tart) crashes when a client connects
+/// after it was without clients for about a minute (assertion in
+/// `-[_VZVNCServer _setupVirtualMachineAccessor]`); a client that never
+/// leaves avoids that. The frames keep the connection in use.
+Future<Never> _hold(VncClient client, Duration every) async {
+  try {
+    while (true) {
+      await client.capture().timeout(const Duration(seconds: 60));
+      await Future<void>.delayed(every);
+    }
+  } catch (e) {
+    stderr.writeln('hold ended: $e');
+    exit(1);
+  }
 }
 
 Future<void> _sleep(int ms) => Future<void>.delayed(Duration(milliseconds: ms));

@@ -1,8 +1,8 @@
 # iOS guide
 
 Your environment is throwaway, headless iOS simulators on the Mac host: a
-phone (default) and, for iPad-only behaviour like Split View drag and drop, a
-tablet. Every command takes `--sim tablet` right after `$RUN` to address the
+phone (default) and, for iPad-only behaviour like drag and drop between
+app windows, a tablet. Every command takes `--sim tablet` right after `$RUN` to address the
 tablet (`up` it first). The app is a
 simulator build of the same commit (the release .ipa can't run in a
 simulator, and there is no in-app updater on iOS).
@@ -37,8 +37,8 @@ need into Files with `files`. The tablet is not up until you start it.
 
 ## The tablet
 
-Tests that name the iPad (drag and drop with Split View or Slide Over, the
-share sheet's anchor) need the tablet; don't skip them because it is down:
+Tests that name the iPad (drag and drop between app windows, the share
+sheet's anchor) need the tablet; don't skip them because it is down:
 
 ```sh
 $S/ios_sim.sh up $RUN --sim tablet
@@ -48,6 +48,26 @@ $S/ios_sim.sh launch $RUN --sim tablet
 
 then pass `sim: "tablet"` to the screen tools. Bringing it up takes about a
 minute. Leave it up when you're done, the orchestrator removes it.
+
+The tablet runs iPadOS in "Windowed Apps" mode: there is no Dock to swipe up
+and no Split View or Slide Over button. Every app is a window:
+
+- Resize a window by dragging its bottom right corner handle (`swipe` from
+  about 16 pt inside that corner, duration 1.5 s).
+- Tap the three dots at a window's top left to show its red/yellow/green
+  buttons; long-press the green one for Move & Resize (left half, right
+  half, ...).
+- Place Files with Move & Resize > left half. Don't tile Sheetopia with
+  Move & Resize: in the simulator that crashes `backboardd` (black screen
+  with a spinner, the system restarts). Make Sheetopia narrow with its
+  corner handle instead and leave it on the right.
+- Open an app's window with `simctl launch` (Files: `com.apple.DocumentsApp`).
+
+Dragging needs a press and hold on the file before it moves: try
+`$S/ios_sim.sh axe $RUN --sim tablet drag --start-x .. --start-y .. --end-x
+.. --end-y .. --pre-delay 1 --duration 2 --steps 40`, or `touch --down`, a
+pause, then `drag`. If no gesture lifts the file, report the test `blocked`
+and say which gestures you tried.
 
 ## Sharing
 
@@ -97,12 +117,11 @@ available" and lists only this device, there is no Bluetooth prompt.
 ## Wakelock
 
 The app disables the idle timer while a score (or setlist, routine or
-exercise play) is open. The simulator never auto-locks, but SpringBoard logs
-the app's request:
+exercise play) is open. The simulator never auto-locks, and SpringBoard's
+IdleTimer log doesn't show the app's request, so ask the running app:
 
 ```sh
-$S/ios_sim.sh simctl $RUN spawn log show --last 1m --style compact \
-  --predicate 'category == "IdleTimer" AND eventMessage CONTAINS "requested idle timer behavior disabled"'
+$S/ios_sim.sh idle-timer $RUN       # YES or NO (isIdleTimerDisabled)
 ```
 
-must show `YES` after opening the viewer and `NO` after leaving it.
+must say `YES` with the viewer open and `NO` after leaving it.

@@ -21,12 +21,14 @@
 #                                  a virtual MIDI device inside the simulator
 #                                  (host devices don't reach it)
 #   open-url <run> <url>
+#   idle-timer <run>               YES/NO: whether the running app disabled
+#                                  the idle timer (asks the app via lldb)
 #   simctl <run> <simctl args...>  any simctl command, <udid> is appended
 #                                  after the subcommand
 #   down <run>                     shut down and delete
 #
 # Every command takes `--sim phone|tablet` right after the run to pick the
-# simulator (default phone; tablet for iPad-only behaviour like Split View
+# simulator (default phone; tablet for iPad-only behaviour like windowed
 # drag and drop). State: <run>/env/ios-<sim>.env.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -129,6 +131,20 @@ case "$CMD" in
     log "copied $# file(s) to Files > On My iPhone"
     ;;
   open-url) xcrun simctl openurl "$UDID" "${1:?url required}" ;;
+  idle-timer)
+    # SpringBoard's IdleTimer log in the simulator never reflects the app's
+    # isIdleTimerDisabled, so ask the app process itself.
+    pid="$(xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | awk -v id="$APP_ID" '$3 ~ "UIKitApplication:" id "\\[" && $1 ~ /^[0-9]+$/ {print $1; exit}')"
+    [ -n "$pid" ] || die "the app is not running"
+    value="$(lldb -p "$pid" --batch \
+      -o 'expr -l objc -O -- (id)[NSNumber numberWithBool:(BOOL)[(id)[(id)NSClassFromString(@"UIApplication") sharedApplication] isIdleTimerDisabled]]' \
+      -o detach 2>/dev/null | sed -n '/^(lldb) expr/{n;p;}')"
+    case "$value" in
+      1) echo YES ;;
+      0) echo NO ;;
+      *) die "could not read isIdleTimerDisabled from the app (pid $pid)" ;;
+    esac
+    ;;
   simctl)
     sub="${1:?simctl subcommand required}"
     shift

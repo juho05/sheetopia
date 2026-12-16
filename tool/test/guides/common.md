@@ -118,6 +118,9 @@ Agents reported these before. They are how the app works, don't report them:
 
 - Toasts stay 2.5 s. Each one is also logged at Debug as `Toast: <text>`
   (Settings > Debug > View logs), use that when a screenshot came too late.
+  Messages below Error reach the database (and the log after a restart)
+  only after 2 s without new log messages: wait 3 s before quitting or
+  killing the app when you want to find one there afterwards.
 - Long titles on library cards scroll sideways. A screenshot can catch one
   mid-scroll, showing the end, a gap and the start (`an   bulk-01-Ah_vous...`).
 - Tag strips on cards in list/grid views are horizontally scrollable.

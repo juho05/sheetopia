@@ -102,3 +102,9 @@ Start it, connect it in the app, press Set and send within a few seconds.
 Stopping and starting it again is a device that goes away and comes back.
 Don't use `sendmidi virt` for this: its device disappears as soon as it has
 sent, and each sendmidi process is a different device to the app.
+
+Bluetooth: the app asks for Bluetooth access the first time the MIDI page
+scans. To answer the prompt again (deny first, then allow), quit the app,
+run `$S/macos_vm.sh sh $RUN 'tccutil reset BluetoothAlways de.julianh.sheetopia'`
+and start it again. Allowing after a denial also works in System Settings >
+Privacy & Security > Bluetooth (switch Sheetopia on, then restart the app).
