@@ -33,6 +33,9 @@ class MidiDeviceViewModel extends ChangeNotifier {
   bool _disconnecting = false;
   bool get disconnecting => _disconnecting;
 
+  bool _gone = false;
+  bool get gone => _gone;
+
   bool _disposed = false;
 
   StreamSubscription? _devicesSub;
@@ -91,15 +94,18 @@ class MidiDeviceViewModel extends ChangeNotifier {
   }
 
   void _load(String id, List<MidiDevice> devices) {
-    final device = devices.where((d) => d.id == id).firstOrNull;
-    // Keeps the page filled until it closes after a successful disconnect.
-    if (device == null && _disconnecting) return;
-    _device = device;
+    final device = devices.where((d) => d.id == id && d.connected).firstOrNull;
+    if (device == null) {
+      if (_disconnecting || _gone) return;
+      _gone = true;
+    } else {
+      _device = device;
+    }
     notifyListeners();
   }
 
   Future<bool> disconnect() async {
-    if (_device == null || _disconnecting) return false;
+    if (_device == null || _disconnecting || _gone) return false;
     _disconnecting = true;
     notifyListeners();
     try {

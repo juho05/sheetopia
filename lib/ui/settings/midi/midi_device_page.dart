@@ -6,9 +6,9 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:sheetopia/ui/common/confirmation.dart';
 import 'package:sheetopia/ui/settings/midi/midi_device_viewmodel.dart';
@@ -28,6 +28,7 @@ class MidiDevicePage extends StatelessWidget {
       builder: (context, _) {
         return Consumer<MidiDeviceViewModel>(
           builder: (context, viewModel, _) {
+            if (viewModel.gone) _closeIfCurrent(context);
             return Scaffold(
               appBar: AppBar(
                 title: Text(
@@ -72,9 +73,13 @@ class MidiDevicePage extends StatelessWidget {
                                   final confirmation =
                                       await ConfirmationDialog.showCancel(
                                         context,
-                                        message:
-                                            "This will remove the MIDI mapping and stop this device from reconnecting automatically.",
+                                        message: "This will remove the MIDI mapping and stop this device from reconnecting automatically.",
                                       );
+                                  if (!context.mounted) return;
+                                  if (viewModel.gone) {
+                                    _closeIfCurrent(context);
+                                    return;
+                                  }
                                   if (confirmation != true) return;
                                   final disconnected = await viewModel
                                       .disconnect();
@@ -99,6 +104,18 @@ class MidiDevicePage extends StatelessWidget {
         );
       },
     );
+  }
+
+  void _closeIfCurrent(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      if (ModalRoute.of(context)?.isCurrent != true) return;
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go("/settings/pageTurning/midi");
+      }
+    });
   }
 }
 
