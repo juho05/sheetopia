@@ -82,7 +82,7 @@ class MidiRepository with WidgetsBindingObserver {
   Timer? _pollTimer;
 
   final Map<MidiDeviceKey, Future<void>> _connectsInFlight = {};
-  final Map<MidiDeviceKey, DateTime> _reconnectBackoffUntil = {};
+  final Map<MidiDeviceKey, Timer> _reconnectBackoffs = {};
 
   MidiRepository({required this._keyValue}) {
     WidgetsBinding.instance.addObserver(this);
@@ -538,8 +538,7 @@ class MidiRepository with WidgetsBindingObserver {
       final key = MidiDeviceKey.fromDevice(device);
       if (!missing.contains(key) || !_canReconnect(key)) continue;
       if (_connectsInFlight.containsKey(key)) continue;
-      final until = _reconnectBackoffUntil[key];
-      if (until != null && DateTime.now().isBefore(until)) continue;
+      if (_reconnectBackoffs[key]?.isActive ?? false) continue;
       Log.debug("Reconnecting to remembered MIDI device $key");
       unawaited(_autoConnect(device, key));
     }
@@ -550,14 +549,16 @@ class MidiRepository with WidgetsBindingObserver {
       await _connect(device);
     } catch (e) {
       Log.debug(
-        "Reconnect to $key failed, retrying in "
-        "${_reconnectBackoff.inSeconds}s at the earliest",
+        "Reconnect to $key failed, retrying in ${_reconnectBackoff.inSeconds}s",
         e: e,
       );
-      _reconnectBackoffUntil[key] = DateTime.now().add(_reconnectBackoff);
+      _reconnectBackoffs[key]?.cancel();
+      _reconnectBackoffs[key] = Timer(_reconnectBackoff, () {
+        if (_foreground) unawaited(_refreshDevices());
+      });
       return;
     }
-    _reconnectBackoffUntil.remove(key);
+    _reconnectBackoffs.remove(key)?.cancel();
     Toast.show("Reconnected to ${device.name}");
     await _refreshDevices();
   }
@@ -610,7 +611,6 @@ class MidiRepository with WidgetsBindingObserver {
     }
   }
 
-  // Only clears transient runtime state; mappings survive for reconnect.
   void _unregisterDevice(MidiDevice device) {
     final key = MidiDeviceKey.fromDevice(device);
     _pressedContinuousControllers.remove(key);
@@ -621,6 +621,9 @@ class MidiRepository with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
+    for (final timer in _reconnectBackoffs.values) {
+      timer.cancel();
+    }
     _bleScanRestartTimer?.cancel();
     _bleScanStopTimer?.cancel();
     _devices.close();
