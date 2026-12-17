@@ -97,6 +97,7 @@ class _FakeSyncService extends SyncService {
 
   Completer<void>? scoresGate;
   int scoresRequests = 0;
+  final scoresChangedAfter = <DateTime?>[];
   int _runningScoresRequests = 0;
   int maxParallelScoresRequests = 0;
 
@@ -145,6 +146,7 @@ class _FakeSyncService extends SyncService {
     DateTime? changedAfter,
   }) async {
     scoresRequests++;
+    scoresChangedAfter.add(changedAfter);
     _runningScoresRequests++;
     if (_runningScoresRequests > maxParallelScoresRequests) {
       maxParallelScoresRequests = _runningScoresRequests;
@@ -626,11 +628,13 @@ void main() {
     int? difficulty = 0,
     bool? cropExcluded = false,
     List<ScoreBookmarkModel>? bookmarks = const [],
+    DateTime? metadataUpdatedAt,
   }) {
     return ScoreModel(
       id: id,
       title: "Title",
-      metadataUpdatedAt: contentTime.add(const Duration(days: 1)),
+      metadataUpdatedAt:
+          metadataUpdatedAt ?? contentTime.add(const Duration(days: 1)),
       fileUpdatedAt: contentTime,
       fileType: FileType.pdf,
       tagIds: const [],
@@ -733,6 +737,82 @@ void main() {
     await syncAndWait();
 
     expect(await localBookmarks(), [(1, "Solo")]);
+  });
+
+  test("bookmarks skipped by an older app version are backfilled", () async {
+    await createScore();
+    await syncAndWait();
+    await KeyValueRepository(database: db).remove("sync.bookmarks_backfilled");
+    service.scoresChangedAfter.clear();
+    service.scores = [
+      remoteScore(
+        metadataUpdatedAt: contentTime,
+        bookmarks: [ScoreBookmarkModel(index: 2, label: "Coda")],
+      ),
+    ];
+
+    await syncNowAndWait();
+    await syncNowAndWait();
+
+    expect(await localBookmarks(), [(2, "Coda")]);
+    expect(service.scoresChangedAfter, [null, isNotNull, isNotNull]);
+    expect(service.uploadedScoreMetadata, isEmpty);
+  });
+
+  test("an edit before the backfill keeps the remote bookmarks", () async {
+    await createScore(uploaded: false);
+    service.scores = [
+      remoteScore(
+        metadataUpdatedAt: contentTime.subtract(const Duration(days: 1)),
+        bookmarks: [ScoreBookmarkModel(index: 2, label: "Coda")],
+      ),
+    ];
+
+    await syncAndWait();
+
+    expect(await localBookmarks(), [(2, "Coda")]);
+    final sent = service.uploadedScoreMetadata[scoreId]?.bookmarks;
+    expect(sent?.map((b) => (b.index, b.label)), [(2, "Coda")]);
+  });
+
+  test("the backfill keeps local bookmarks", () async {
+    await createScore();
+    await db.managers.scoreBookmarksTable.create(
+      (o) => o(score: scoreId, page: 1, label: const Value("Solo")),
+    );
+    service.scores = [
+      remoteScore(
+        metadataUpdatedAt: contentTime,
+        bookmarks: [ScoreBookmarkModel(index: 2, label: "Coda")],
+      ),
+    ];
+
+    await syncAndWait();
+
+    expect(await localBookmarks(), [(1, "Solo")]);
+  });
+
+  test("bookmarks removed after the backfill stay removed", () async {
+    await createScore();
+    service.scores = [
+      remoteScore(
+        metadataUpdatedAt: contentTime,
+        bookmarks: [ScoreBookmarkModel(index: 2, label: "Coda")],
+      ),
+    ];
+    await syncAndWait();
+    await db.managers.scoreBookmarksTable.delete();
+    await db.managers.scoresTable.update(
+      (o) => o(
+        metadataUpdatedAt: Value(contentTime.add(const Duration(days: 1))),
+        metadataUploaded: const Value(false),
+      ),
+    );
+
+    await syncNowAndWait();
+
+    expect(service.uploadedScoreMetadata[scoreId]?.bookmarks, isEmpty);
+    expect(await localBookmarks(), isEmpty);
   });
 
   test("an uploaded score sends the bookmarks", () async {

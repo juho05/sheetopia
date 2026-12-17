@@ -32,6 +32,7 @@ import 'package:sheetopia/data/services/sync/models/optional_values.dart';
 import 'package:sheetopia/data/services/sync/models/practice_records.dart';
 import 'package:sheetopia/data/services/sync/models/practice_routines.dart';
 import 'package:sheetopia/data/services/sync/models/score_metadata.dart';
+import 'package:sheetopia/data/services/sync/models/scores.dart';
 import 'package:sheetopia/data/services/sync/sync_connection.dart';
 import 'package:sheetopia/data/services/sync/sync_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
@@ -77,6 +78,7 @@ class SyncRepository {
   bool _manualSync = false;
 
   static const String _lastSyncKey = "last_sync";
+  static const String _bookmarksBackfilledKey = "sync.bookmarks_backfilled";
 
   final ValueNotifier<DateTime?> lastSync = ValueNotifier(null);
 
@@ -409,6 +411,8 @@ class SyncRepository {
         await _downloadDeletedExercises(honourDeletedAt);
         await _uploadExerciseChanges(sendWrittenAt);
       }
+
+      await _backfillBookmarks();
 
       final libraryOnly = apiVersion < minAPIVersionType;
       await _uploadMetadataChanges(sendWrittenAt, sendType, libraryOnly);
@@ -1691,6 +1695,48 @@ class SyncRepository {
     _scoresRepo.announceDeletedScores(actuallyDeleted);
   }
 
+  Future<void> _backfillBookmarks() async {
+    if (await _keyValue.loadBool(_bookmarksBackfilledKey) ?? false) return;
+    final scores = await _db.managers.scoresTable.exists()
+        ? await _service.getScores(_syncCon)
+        : const <ScoreModel>[];
+    await _db.transaction(() async {
+      for (final s in scores) {
+        final bookmarks = s.metadata.bookmarks ?? const [];
+        if (bookmarks.isEmpty) continue;
+        if (!await _db.managers.scoresTable
+            .filter((f) => f.id(s.id))
+            .exists()) {
+          continue;
+        }
+        if (await _db.managers.scoreBookmarksTable
+            .filter((f) => f.score.id(s.id))
+            .exists()) {
+          continue;
+        }
+        await _insertBookmarks(s.id, bookmarks);
+        _changedScores.add(s.id);
+      }
+      await _keyValue.store(_bookmarksBackfilledKey, true);
+    });
+  }
+
+  Future<void> _insertBookmarks(
+    String scoreId,
+    List<ScoreBookmarkModel> bookmarks,
+  ) async {
+    await _db.managers.scoreBookmarksTable.bulkCreate(
+      (o) => bookmarks.map(
+        (b) => o(
+          score: scoreId,
+          page: b.index,
+          label: optionalStringValue(b.label),
+        ),
+      ),
+      mode: InsertMode.insertOrReplace,
+    );
+  }
+
   Future<void> _uploadMetadataChanges(
     bool sendWrittenAt,
     bool sendType,
@@ -2020,16 +2066,7 @@ class SyncRepository {
             );
           }
           if ((s.metadata.bookmarks ?? []).isNotEmpty) {
-            await _db.managers.scoreBookmarksTable.bulkCreate(
-              (o) => s.metadata.bookmarks!.map(
-                (b) => o(
-                  score: s.id,
-                  page: b.index,
-                  label: optionalStringValue(b.label),
-                ),
-              ),
-              mode: InsertMode.insertOrReplace,
-            );
+            await _insertBookmarks(s.id, s.metadata.bookmarks!);
           }
           _changedScores.add(s.id);
         }

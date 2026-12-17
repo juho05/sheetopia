@@ -543,6 +543,8 @@ void main() {
 
     expect(service.calls, [
       "updateExercise",
+      // bookmark backfill
+      "getScores",
       "updateScore",
       "getScores",
       "getExercises",
