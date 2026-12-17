@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:sheetopia/data/repositories/keyvalue/key_value_repository.dart';
+import 'package:sheetopia/data/repositories/practice/practice_progress.dart';
 import 'package:sheetopia/data/repositories/practice/practice_repository.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/settings/settings_repository.dart';
@@ -66,6 +67,18 @@ void main() {
     }
     return id;
   }
+
+  // directly in the database, the repository rejects records that span
+  // midnight or end in the future, which depends on the time of day
+  Future<void> createRecordToday(String exercise, Duration duration) =>
+      db.managers.practiceRecordsTable.create(
+        (o) => o(
+          id: db.newId(),
+          exercise: exercise,
+          startedAt: PracticeProgress.startOfDay(DateTime.now()).toUtc(),
+          duration: Value(duration),
+        ),
+      );
 
   setUp(() async {
     db = Database(NativeDatabase.memory());
@@ -301,12 +314,7 @@ void main() {
 
   testWidgets("the practiced time of today is summed up", (tester) async {
     final exercise = await createExercise("Chromatic");
-    final entry = await repo.startRecord(exerciseId: exercise);
-    await repo.checkpointRecord(
-      entry,
-      now: entry.runningSince!.add(const Duration(minutes: 95)),
-      stop: true,
-    );
+    await createRecordToday(exercise, const Duration(minutes: 95));
 
     await pumpPractice(tester);
 
@@ -318,12 +326,7 @@ void main() {
     tester,
   ) async {
     final exercise = await createExercise("Chromatic");
-    final entry = await repo.startRecord(exerciseId: exercise);
-    await repo.checkpointRecord(
-      entry,
-      now: entry.runningSince!.add(const Duration(minutes: 3, seconds: 20)),
-      stop: true,
-    );
+    await createRecordToday(exercise, const Duration(minutes: 3, seconds: 20));
 
     await pumpPractice(tester);
 
