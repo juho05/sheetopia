@@ -14,6 +14,7 @@ import 'package:sheetopia/ui/common/drop_area.dart';
 
 void main() {
   late List<String> drops;
+  late int cacheClears;
   late GoRouter router;
 
   Widget dropArea(String name) => DropArea(
@@ -25,6 +26,14 @@ void main() {
 
   setUp(() {
     drops = [];
+    cacheClears = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel("desktop_drop"), (
+          call,
+        ) async {
+          if (call.method == "clearReceivingCache") cacheClears++;
+          return null;
+        });
     router = GoRouter(
       routes: [
         GoRoute(
@@ -65,6 +74,7 @@ void main() {
       [100.0, 100.0],
     ]);
     await tester.pump();
+    await tester.idle();
   }
 
   Future<void> pumpRouter(WidgetTester tester) async {
@@ -132,6 +142,18 @@ void main() {
     await drop(tester);
 
     expect(drops, isEmpty);
+    expect(cacheClears, 1);
+  });
+
+  testWidgets("a page below doesn't clear an accepted drop", (tester) async {
+    await pumpRouter(tester);
+    router.go("/exercises");
+    await tester.pumpAndSettle();
+
+    await drop(tester);
+
+    expect(drops, ["exercises"]);
+    expect(cacheClears, 0);
   });
 }
 

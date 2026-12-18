@@ -79,7 +79,9 @@ class _DropAreaState extends State<DropArea> {
   void _onDragDone(DropDoneDetails details) {
     _setDragging(false);
     final accept =
-        details.files.isNotEmpty && _isUnobstructed(details.globalPosition);
+        _enabled &&
+        details.files.isNotEmpty &&
+        _isUnobstructed(details.globalPosition);
     if (_dropAccepted == null) {
       scheduleMicrotask(() {
         if (_dropAccepted == false) DesktopDrop.instance.clearReceivingCache();
@@ -97,11 +99,11 @@ class _DropAreaState extends State<DropArea> {
         ? theme.colorScheme.primary
         : theme.colorScheme.onPrimary;
     return DropTarget(
-      enable: _enabled,
+      enable: widget.enabled,
       onDragEntered: (details) =>
-          _setDragging(_isUnobstructed(details.globalPosition)),
+          _setDragging(_enabled && _isUnobstructed(details.globalPosition)),
       onDragUpdated: (details) =>
-          _setDragging(_isUnobstructed(details.globalPosition)),
+          _setDragging(_enabled && _isUnobstructed(details.globalPosition)),
       onDragExited: (_) => _setDragging(false),
       onDragDone: _onDragDone,
       child: MetaData(
