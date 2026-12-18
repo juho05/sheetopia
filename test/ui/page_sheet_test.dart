@@ -27,6 +27,7 @@ import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/ui/score/chrome/page_sheet.dart';
 import 'package:sheetopia/ui/score/chrome/sequence_sheet.dart';
 import 'package:sheetopia/ui/score/pdf_viewmodel.dart';
+import 'package:sheetopia/ui/score/score_file_view.dart';
 
 class _FakeToken extends Fake implements PdfPageRenderCancellationToken {
   @override
@@ -71,12 +72,16 @@ class _FakeDocument extends Fake implements PdfDocument {
   final List<PdfPage> pages;
 
   final List<PdfOutlineNode> outline;
+  final Future<void>? outlineGate;
 
-  _FakeDocument(int pageCount, this.outline)
+  _FakeDocument(int pageCount, this.outline, this.outlineGate)
     : pages = [for (var i = 1; i <= pageCount; i++) _FakePage(i)];
 
   @override
-  Future<List<PdfOutlineNode>> loadOutline() async => outline;
+  Future<List<PdfOutlineNode>> loadOutline() async {
+    await outlineGate;
+    return outline;
+  }
 
   @override
   Stream<PdfDocumentEvent> get events => const Stream.empty();
@@ -87,6 +92,7 @@ class _FakeDocument extends Fake implements PdfDocument {
 
 class _FakeEntryFunctions extends Fake implements PdfrxEntryFunctions {
   List<PdfOutlineNode> outline = const [];
+  Future<void>? outlineGate;
 
   @override
   Future<PdfDocument> openFile(
@@ -94,7 +100,15 @@ class _FakeEntryFunctions extends Fake implements PdfrxEntryFunctions {
     PdfPasswordProvider? passwordProvider,
     bool firstAttemptByEmptyPassword = true,
     bool useProgressiveLoading = false,
-  }) async => _FakeDocument(4, outline);
+  }) async => _FakeDocument(4, outline, outlineGate);
+}
+
+class _OtherView implements ScoreFileView {
+  @override
+  void nextPage() {}
+
+  @override
+  void prevPage() {}
 }
 
 class _FakeScoresRepository extends Fake implements ScoresRepository {
@@ -152,6 +166,9 @@ void main() {
   late SettingsRepository settings;
   late _FakeScoresRepository repo;
   late PdfViewModel viewModel;
+  late ScoreFileViewController controller;
+  late ValueNotifier<String> title;
+  late bool viewModelDisposed;
 
   setUp(() {
     originalEntryFunctions = PdfrxEntryFunctions.instance;
@@ -180,7 +197,14 @@ void main() {
       scoresRepository: repo,
       scoreId: "a",
     );
-    addTearDown(viewModel.dispose);
+    viewModelDisposed = false;
+    addTearDown(() {
+      if (!viewModelDisposed) viewModel.dispose();
+    });
+    controller = ScoreFileViewController()..attach(viewModel);
+    addTearDown(controller.dispose);
+    title = ValueNotifier("Score");
+    addTearDown(title.dispose);
     await tester.pumpWidget(
       Provider<SettingsRepository>.value(
         value: settings,
@@ -189,8 +213,12 @@ void main() {
             builder: (context) => Scaffold(
               body: Center(
                 child: TextButton(
-                  onPressed: () =>
-                      PageSheet.show(context, title: "Score", pages: viewModel),
+                  onPressed: () => PageSheet.show(
+                    context,
+                    title: () => title.value,
+                    titleChanges: title,
+                    controller: controller,
+                  ),
                   child: const Text("open"),
                 ),
               ),
@@ -502,5 +530,94 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byType(SequenceSheetTile), findsWidgets);
+  });
+
+  testWidgets("the title follows the shown score", (tester) async {
+    await openSheet(tester);
+    expect(find.text("Score"), findsOneWidget);
+
+    title.value = "Next score";
+    await tester.pump();
+
+    expect(find.text("Next score"), findsOneWidget);
+  });
+
+  testWidgets("the import does not offer the previous document's outline", (
+    tester,
+  ) async {
+    entryFunctions.outline = [node("Prelude", 1)];
+    await openSheet(tester);
+    expect(importButton(), findsOneWidget);
+
+    entryFunctions.outline = const [];
+    final gate = Completer<void>();
+    entryFunctions.outlineGate = gate.future;
+    await viewModel.updateFile(File("/b.pdf"));
+    await tester.pumpAndSettle();
+
+    expect(importButton(), findsNothing);
+    gate.complete();
+  });
+
+  testWidgets("the highlighted pages follow a layout change", (tester) async {
+    await openSheet(tester);
+    bool current(int tile) => tester
+        .widget<SequenceSheetTile>(find.byType(SequenceSheetTile).at(tile))
+        .current;
+    expect(
+      [for (var i = 0; i < 4; i++) current(i)],
+      [true, false, false, false],
+    );
+
+    viewModel.updateForwardPageCount(2);
+    controller.reportPages(viewModel, viewModel.shownPages);
+    await tester.pump();
+
+    expect(
+      [for (var i = 0; i < 4; i++) current(i)],
+      [true, true, false, false],
+    );
+  });
+
+  testWidgets("the sheet and its dialog close when the view goes away", (
+    tester,
+  ) async {
+    await openSheet(tester);
+    await tester.tap(ribbonOfTile(2));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), "Coda");
+
+    controller.detach(viewModel);
+    viewModel.dispose();
+    viewModelDisposed = true;
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SequenceSheet), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(repo.writes, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("the sheet closes when another view replaces it", (tester) async {
+    await openSheet(tester);
+
+    controller.attach(_OtherView());
+    controller.detach(viewModel);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SequenceSheet), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  test("going to a page after disposal does nothing", () {
+    final viewModel = PdfViewModel(
+      file: File("/a.pdf"),
+      scoresRepository: repo,
+      scoreId: "a",
+    )..dispose();
+
+    viewModel.goToPage(1);
+
+    expect(viewModel.currentPageIndex, 0);
   });
 }

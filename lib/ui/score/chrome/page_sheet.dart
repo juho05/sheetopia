@@ -30,31 +30,88 @@ String pageLabel(int index, ScoreBookmark? bookmark) {
   return label == null ? "${index + 1}" : "${index + 1} • $label";
 }
 
-class PageSheet extends StatelessWidget {
+class PageSheet extends StatefulWidget {
   static const double _compactWidth = 480;
 
-  final String title;
+  final ValueGetter<String> title;
+  final Listenable titleChanges;
+  final ScoreFileViewController controller;
   final PdfViewModel pages;
   final PageSheetSettings settings;
 
   const PageSheet._({
     required this.title,
+    required this.titleChanges,
+    required this.controller,
     required this.pages,
     required this.settings,
   });
 
   static Future<void> show(
     BuildContext context, {
-    required String title,
-    required PdfViewModel pages,
-  }) {
+    required ValueGetter<String> title,
+    required Listenable titleChanges,
+    required ScoreFileViewController controller,
+  }) async {
+    final pages = controller.view;
+    if (pages is! PdfViewModel || pages.document == null) return;
     final settings = context.read<SettingsRepository>().pageSheet;
-    return SequenceSheet.showModal(
+    await SequenceSheet.showModal(
       context,
       itemCount: pages.shownPages.totalCount,
-      builder: (context) =>
-          PageSheet._(title: title, pages: pages, settings: settings),
+      builder: (context) => PageSheet._(
+        title: title,
+        titleChanges: titleChanges,
+        controller: controller,
+        pages: pages,
+        settings: settings,
+      ),
     );
+  }
+
+  @override
+  State<PageSheet> createState() => _PageSheetState();
+}
+
+class _PageSheetState extends State<PageSheet> {
+  PdfViewModel get pages => widget.pages;
+
+  PageSheetSettings get settings => widget.settings;
+
+  late final Listenable _changes;
+
+  bool _closed = false;
+
+  Widget? _lastSheet;
+
+  @override
+  void initState() {
+    super.initState();
+    _changes = Listenable.merge([
+      pages,
+      settings,
+      widget.controller,
+      widget.titleChanges,
+    ]);
+    widget.controller.addListener(_closeWhenDetached);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_closeWhenDetached);
+    super.dispose();
+  }
+
+  bool get _detached => !identical(widget.controller.view, pages);
+
+  void _closeWhenDetached() {
+    if (_closed || !_detached) return;
+    _closed = true;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    final navigator = Navigator.of(context);
+    navigator.popUntil((r) => identical(r, route));
+    navigator.pop();
   }
 
   Future<void> _editBookmark(
@@ -68,6 +125,7 @@ class PageSheet extends StatelessWidget {
       page: page,
       bookmark: bookmark,
     );
+    if (_detached) return;
     switch (result) {
       case null:
         return;
@@ -84,7 +142,7 @@ class PageSheet extends StatelessWidget {
   ) async {
     final scoreId = pages.documentScoreId;
     final entries = await BookmarkImportDialog.show(context, entries: outline);
-    if (entries == null || entries.isEmpty) return;
+    if (entries == null || entries.isEmpty || _detached) return;
     await pages.addBookmarks(scoreId, outlineBookmarks(entries));
   }
 
@@ -100,15 +158,17 @@ class PageSheet extends StatelessWidget {
       devicePixelRatio: mediaQuery.devicePixelRatio * 2,
     );
     return ListenableBuilder(
-      listenable: Listenable.merge([pages, settings]),
+      listenable: _changes,
       builder: (context, _) {
+        final last = _lastSheet;
+        if (_detached && last != null) return last;
         final document = pages.document;
         final shown = pages.shownPages;
         final bookmarks = {for (final b in pages.documentBookmarks) b.page: b};
         final filtered = settings.bookmarksOnly && bookmarks.isNotEmpty;
         final bookmarked = filtered ? (bookmarks.keys.toList()..sort()) : null;
-        return SequenceSheet(
-          title: title,
+        return _lastSheet = SequenceSheet(
+          title: widget.title(),
           itemCount: bookmarked?.length ?? shown.totalCount,
           currentIndex: bookmarked == null
               ? shown.first
@@ -120,6 +180,7 @@ class PageSheet extends StatelessWidget {
           actions: [
             if (document != null && pages.documentBookmarksEmpty)
               FutureBuilder(
+                key: ObjectKey(document),
                 future: pages.outlineOf(document),
                 builder: (context, snapshot) {
                   final outline = snapshot.data;
@@ -128,7 +189,8 @@ class PageSheet extends StatelessWidget {
                   }
                   const tooltip = "Import bookmarks from the table of contents";
                   void onPressed() => _importBookmarks(context, outline);
-                  if (MediaQuery.sizeOf(context).width < _compactWidth) {
+                  if (MediaQuery.sizeOf(context).width <
+                      PageSheet._compactWidth) {
                     return IconButton(
                       onPressed: onPressed,
                       tooltip: tooltip,

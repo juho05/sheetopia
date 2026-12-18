@@ -465,7 +465,10 @@ class PdfViewModel extends ChangeNotifier implements ScoreFileView {
   }
 
   void goToPage(int index) {
-    if (_turnsBlocked || index < 0 || index >= (_document?.pages.length ?? 0)) {
+    if (_disposed ||
+        _turnsBlocked ||
+        index < 0 ||
+        index >= (_document?.pages.length ?? 0)) {
       return;
     }
     final shown = shownPages;

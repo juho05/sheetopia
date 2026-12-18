@@ -62,6 +62,27 @@ class _ViewHostState extends State<_ViewHost> {
   Widget build(BuildContext context) => Text(widget.name);
 }
 
+class _ControllerOwner extends StatefulWidget {
+  final ScoreFileViewController controller;
+  final Widget child;
+
+  const _ControllerOwner({required this.controller, required this.child});
+
+  @override
+  State<_ControllerOwner> createState() => _ControllerOwnerState();
+}
+
+class _ControllerOwnerState extends State<_ControllerOwner> {
+  @override
+  void dispose() {
+    widget.controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class _OtherHost extends StatelessWidget {
   const _OtherHost();
 
@@ -165,5 +186,59 @@ void main() {
     controller.nextPage();
 
     expect(log, ["attach a", "detach a"]);
+  });
+
+  testWidgets("replacing the host notifies about the new view", (tester) async {
+    final log = <String>[];
+    final controller = ScoreFileViewController();
+    addTearDown(controller.dispose);
+    final notified = <String?>[];
+    controller.addListener(
+      () => notified.add((controller.view as FakeFileView?)?.name),
+    );
+
+    Widget host(String name) => MaterialApp(
+      home: Stack(
+        children: [
+          _ViewHost(
+            key: ValueKey(name),
+            controller: controller,
+            name: name,
+            log: log,
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(host("a"));
+    notified.clear();
+    await tester.pumpWidget(host("b"));
+
+    expect(notified, ["b"]);
+  });
+
+  testWidgets("a detach right before disposal still notifies", (tester) async {
+    final log = <String>[];
+    final controller = ScoreFileViewController();
+    final notified = <String?>[];
+    controller.addListener(
+      () => notified.add((controller.view as FakeFileView?)?.name),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: _ControllerOwner(
+          controller: controller,
+          child: _ViewHost(controller: controller, name: "a", log: log),
+        ),
+      ),
+    );
+    notified.clear();
+    await tester.pumpWidget(
+      const MaterialApp(home: Stack(children: [_OtherHost()])),
+    );
+
+    expect(log, ["attach a", "detach a"]);
+    expect(notified, [null]);
   });
 }

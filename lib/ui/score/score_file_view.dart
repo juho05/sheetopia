@@ -34,12 +34,17 @@ class ScoreFileViewController extends ChangeNotifier {
 
   ScoreFileView? get view => _view;
 
-  void attach(ScoreFileView view) => _view = view;
+  void attach(ScoreFileView view) {
+    if (identical(_view, view)) return;
+    _view = view;
+    _crop = null;
+    _pages = null;
+    _changed();
+  }
 
   void detach(ScoreFileView view) {
     if (!identical(_view, view)) return;
     _view = null;
-    if (_crop == null && _pages == null) return;
     _crop = null;
     _pages = null;
     _changed();
@@ -71,14 +76,16 @@ class ScoreFileViewController extends ChangeNotifier {
     _notifyScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _notifyScheduled = false;
-      if (!_disposed) notifyListeners();
+      notifyListeners();
+      if (_disposed) super.dispose();
     });
   }
 
+  // A detach during unmount is often followed by dispose in the same frame.
   @override
   void dispose() {
     _disposed = true;
-    super.dispose();
+    if (!_notifyScheduled) super.dispose();
   }
 
   void nextPage() => _view?.nextPage();

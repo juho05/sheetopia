@@ -29,7 +29,6 @@ import 'package:sheetopia/ui/score/chrome/play_session.dart';
 import 'package:sheetopia/ui/score/chrome/sequence_bubble.dart';
 import 'package:sheetopia/ui/score/chrome/view_options_dialog.dart';
 import 'package:sheetopia/ui/score/pdf_view.dart';
-import 'package:sheetopia/ui/score/pdf_viewmodel.dart';
 import 'package:sheetopia/ui/score/score_sequence.dart';
 import 'package:sheetopia/ui/score/score_viewmodel.dart';
 import 'package:sheetopia/ui/score/unsupported_file_view.dart';
@@ -208,9 +207,12 @@ class _ScoreViewerState extends State<_ScoreViewer>
   }
 
   void _openPageSheet() {
-    final pages = _viewModel.fileView.view;
-    if (pages is! PdfViewModel || pages.document == null) return;
-    PageSheet.show(context, title: _viewModel.title ?? "", pages: pages);
+    PageSheet.show(
+      context,
+      title: () => _viewModel.title ?? "",
+      titleChanges: _viewModel,
+      controller: _viewModel.fileView,
+    );
   }
 
   bool get _hasPageBubble =>

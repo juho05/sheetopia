@@ -1008,7 +1008,8 @@ class ScoresRepository {
 
   Future<void> setBookmark(String scoreId, int page, String? label) async {
     final value = _bookmarkLabel(label);
-    await _db.transaction(() async {
+    final written = await _db.transaction(() async {
+      if (!await _bookmarkedScoreExists(scoreId)) return false;
       await _db.managers.scoreBookmarksTable.create(
         (o) => o(score: scoreId, page: page, label: Value(value)),
         onConflict: DoUpdate.withExcluded(
@@ -1017,8 +1018,11 @@ class ScoresRepository {
         ),
       );
       await _markMetadataChanged([scoreId]);
+      return true;
     });
-    _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
+    if (written) {
+      _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
+    }
   }
 
   Future<void> addBookmarks(
@@ -1026,7 +1030,8 @@ class ScoresRepository {
     List<ScoreBookmark> bookmarks,
   ) async {
     if (bookmarks.isEmpty) return;
-    await _db.transaction(() async {
+    final written = await _db.transaction(() async {
+      if (!await _bookmarkedScoreExists(scoreId)) return false;
       await _db.managers.scoreBookmarksTable.bulkCreate(
         (o) => bookmarks.map(
           (b) => o(
@@ -1038,8 +1043,19 @@ class ScoresRepository {
         mode: InsertMode.insertOrIgnore,
       );
       await _markMetadataChanged([scoreId]);
+      return true;
     });
-    _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
+    if (written) {
+      _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
+    }
+  }
+
+  Future<bool> _bookmarkedScoreExists(String scoreId) async {
+    final exists = await _db.managers.scoresTable
+        .filter((f) => f.id(scoreId))
+        .exists();
+    if (!exists) Log.warn("Skipped bookmarks of deleted score $scoreId");
+    return exists;
   }
 
   Future<void> removeBookmark(String scoreId, int page) async {

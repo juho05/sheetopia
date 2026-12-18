@@ -211,6 +211,19 @@ void main() {
     expect(row.metadataUploaded, isFalse);
   });
 
+  test("bookmarks of a deleted score are skipped", () async {
+    var updated = false;
+    final sub = repo.updatedScoreIds.listen((_) => updated = true);
+    addTearDown(sub.cancel);
+
+    await repo.setBookmark("gone", 1, "Coda");
+    await repo.addBookmarks("gone", const [ScoreBookmark(page: 0)]);
+    await pumpEventQueue();
+
+    expect(await repo.getBookmarks("gone"), isEmpty);
+    expect(updated, isFalse);
+  });
+
   test("score ids cover every match without join duplicates", () async {
     for (final id in ["a", "b", "c"]) {
       await insertScore(
