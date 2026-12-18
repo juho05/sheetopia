@@ -58,15 +58,16 @@ class _SetlistPlayPageState extends State<SetlistPlayPage> {
     final navigation = _navigation!;
     SequenceSheet.show(
       context,
-      title: navigation.name,
-      items: [
+      changes: navigation,
+      title: () => navigation.name,
+      items: () => [
         for (final entry in navigation.entries)
           SequenceSheetItem(
             score: entry.score,
             title: entry.score?.title ?? "Unavailable",
           ),
       ],
-      currentIndex: navigation.position,
+      currentIndex: () => navigation.position,
       onSelect: navigation.jumpTo,
     );
   }

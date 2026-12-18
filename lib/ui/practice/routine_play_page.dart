@@ -67,8 +67,9 @@ class _RoutinePlayPageState extends State<RoutinePlayPage> {
   void _openSheet() {
     SequenceSheet.show(
       context,
-      title: _viewModel.name,
-      items: [
+      changes: _viewModel,
+      title: () => _viewModel.name,
+      items: () => [
         for (final entry in _viewModel.entries)
           SequenceSheetItem(
             score: entry.score,
@@ -76,7 +77,7 @@ class _RoutinePlayPageState extends State<RoutinePlayPage> {
             playable: true,
           ),
       ],
-      currentIndex: _viewModel.position,
+      currentIndex: () => _viewModel.position,
       onSelect: _viewModel.jumpTo,
     );
   }

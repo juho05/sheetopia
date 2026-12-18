@@ -176,7 +176,7 @@ class _PageSheetState extends State<PageSheet> {
           labelLines: bookmarks.values.any((b) => b.label != null)
               ? SequenceSheetTile.maxLabelLines
               : 1,
-          itemsKey: filtered,
+          itemsKey: (document, filtered),
           actions: [
             if (document != null && pages.documentBookmarksEmpty)
               FutureBuilder(

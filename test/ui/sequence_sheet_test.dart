@@ -15,6 +15,8 @@ void main() {
   const itemCount = 40;
   const currentIndex = 30;
 
+  late ValueNotifier<int> shownIndex;
+
   Future<List<int>> openSheet(
     WidgetTester tester, {
     int count = itemCount,
@@ -24,6 +26,8 @@ void main() {
     tester.view.physicalSize = Size(width, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    shownIndex = ValueNotifier(current);
+    addTearDown(shownIndex.dispose);
     final selected = <int>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -33,8 +37,9 @@ void main() {
               child: TextButton(
                 onPressed: () => SequenceSheet.show(
                   context,
-                  title: "Setlist",
-                  items: [
+                  changes: shownIndex,
+                  title: () => "Setlist",
+                  items: () => [
                     for (var i = 0; i < count; i++)
                       SequenceSheetItem(
                         score: null,
@@ -42,7 +47,7 @@ void main() {
                         playable: true,
                       ),
                   ],
-                  currentIndex: current,
+                  currentIndex: () => shownIndex.value,
                   onSelect: selected.add,
                 ),
                 child: const Text("open"),
@@ -69,6 +74,25 @@ void main() {
     expect(isGrid(tester), isFalse);
     expect(item(currentIndex), findsOneWidget);
     expect(find.byIcon(Symbols.keyboard_arrow_up), findsOneWidget);
+  });
+
+  testWidgets("the highlight follows the current item", (tester) async {
+    await openSheet(tester, current: 0);
+    bool highlighted(int index) => tester
+        .widget<SequenceSheetTile>(
+          find.ancestor(
+            of: item(index),
+            matching: find.byType(SequenceSheetTile),
+          ),
+        )
+        .current;
+    expect(highlighted(0), isTrue);
+
+    shownIndex.value = 1;
+    await tester.pumpAndSettle();
+
+    expect(highlighted(0), isFalse);
+    expect(highlighted(1), isTrue);
   });
 
   testWidgets("sheet shrinks to its entries within the width limits", (
@@ -333,5 +357,83 @@ void main() {
     await tester.fling(item(currentIndex), const Offset(0, 200), 1500);
     await tester.pumpAndSettle();
     expect(find.text("Setlist"), findsNothing);
+  });
+
+  Future<ValueNotifier<int>> openFollowingSheet(
+    WidgetTester tester, {
+    required int current,
+  }) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final notifier = ValueNotifier(current);
+    addTearDown(notifier.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => SequenceSheet.showModal(
+                  context,
+                  itemCount: itemCount,
+                  builder: (context) => ValueListenableBuilder(
+                    valueListenable: notifier,
+                    builder: (context, current, _) => SequenceSheet(
+                      title: "Pages",
+                      itemCount: itemCount,
+                      currentIndex: current,
+                      itemBuilder: (context, index) => SequenceSheetTile(
+                        label: "Item $index",
+                        current: index == current,
+                        onTap: () {},
+                        thumbnail: const SizedBox(
+                          width: SequenceSheetTile.thumbnailWidth,
+                          height: SequenceSheetTile.thumbnailHeight,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text("open"),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text("open"));
+    await tester.pumpAndSettle();
+    return notifier;
+  }
+
+  testWidgets("the row follows the current item", (tester) async {
+    final current = await openFollowingSheet(tester, current: 0);
+    final firstLeft = tester.getTopLeft(item(0)).dx;
+
+    current.value = 1;
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(item(0)).dx, firstLeft);
+
+    current.value = 30;
+    await tester.pumpAndSettle();
+    expect(item(30), findsOneWidget);
+
+    current.value = 0;
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(item(0)).dx, firstLeft);
+  });
+
+  testWidgets("the grid follows the current item", (tester) async {
+    final current = await openFollowingSheet(tester, current: 0);
+    await tester.tap(find.byIcon(Symbols.keyboard_arrow_up));
+    await tester.pumpAndSettle();
+    expect(item(39), findsNothing);
+
+    current.value = 39;
+    await tester.pumpAndSettle();
+
+    expect(item(39), findsOneWidget);
+    expect(isGrid(tester), isTrue);
   });
 }

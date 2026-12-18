@@ -86,53 +86,63 @@ class SequenceSheet extends StatefulWidget {
 
   static Future<void> show(
     BuildContext context, {
-    required String title,
-    required List<SequenceSheetItem> items,
-    required int currentIndex,
+    required Listenable changes,
+    required ValueGetter<String> title,
+    required ValueGetter<List<SequenceSheetItem>> items,
+    required ValueGetter<int> currentIndex,
     required void Function(int index) onSelect,
   }) {
     return showModal(
       context,
-      itemCount: items.length,
+      itemCount: items().length,
       builder: (context) {
         final theme = Theme.of(context);
         final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
-        return SequenceSheet(
-          title: title,
-          itemCount: items.length,
-          currentIndex: currentIndex,
-          itemBuilder: (context, index) {
-            final item = items[index];
-            final score = item.score;
-            return SequenceSheetTile(
-              label: item.title,
-              current: index == currentIndex,
-              onTap: item.playable
-                  ? () {
-                      onSelect(index);
-                      Navigator.pop(context);
-                    }
-                  : null,
-              thumbnail: score == null
-                  ? Container(
-                      width: SequenceSheetTile.thumbnailWidth,
-                      height: SequenceSheetTile.thumbnailHeight,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Icon(
-                        item.playable ? Symbols.description : Symbols.music_off,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    )
-                  : Thumbnail(
-                      score: score,
-                      width: SequenceSheetTile.thumbnailWidth.toInt(),
-                      height: SequenceSheetTile.thumbnailHeight.toInt(),
-                      devicePixelRatio: devicePixelRatio,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
+        return ListenableBuilder(
+          listenable: changes,
+          builder: (context, _) {
+            final shownItems = items();
+            final current = currentIndex();
+            return SequenceSheet(
+              title: title(),
+              itemCount: shownItems.length,
+              currentIndex: current,
+              itemBuilder: (context, index) {
+                final item = shownItems[index];
+                final score = item.score;
+                return SequenceSheetTile(
+                  label: item.title,
+                  current: index == current,
+                  onTap: item.playable
+                      ? () {
+                          onSelect(index);
+                          Navigator.pop(context);
+                        }
+                      : null,
+                  thumbnail: score == null
+                      ? Container(
+                          width: SequenceSheetTile.thumbnailWidth,
+                          height: SequenceSheetTile.thumbnailHeight,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Icon(
+                            item.playable
+                                ? Symbols.description
+                                : Symbols.music_off,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        )
+                      : Thumbnail(
+                          score: score,
+                          width: SequenceSheetTile.thumbnailWidth.toInt(),
+                          height: SequenceSheetTile.thumbnailHeight.toInt(),
+                          devicePixelRatio: devicePixelRatio,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                );
+              },
             );
           },
         );
@@ -178,7 +188,10 @@ class _SequenceSheetState extends State<SequenceSheet> {
   @override
   void didUpdateWidget(SequenceSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.itemsKey == oldWidget.itemsKey) return;
+    if (widget.itemsKey == oldWidget.itemsKey) {
+      if (widget.currentIndex != oldWidget.currentIndex) _followCurrent();
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final row = _rowController;
@@ -252,6 +265,53 @@ class _SequenceSheetState extends State<SequenceSheet> {
         curve: Curves.easeOutCubic,
       );
     });
+  }
+
+  void _followCurrent() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final row = _rowController;
+      if (row != null && row.hasClients) {
+        const width = SequenceSheetTile.thumbnailWidth;
+        _scrollIntoView(
+          row.position,
+          _horizontalPadding + widget.currentIndex * (width + _spacing),
+          width,
+          obscured: 0,
+        );
+      }
+      final grid = _scrollController;
+      if (_expanded && _atExpandedSize && grid != null && grid.hasClients) {
+        final stride = _gridTileHeight + _spacing;
+        _scrollIntoView(
+          grid.position,
+          (widget.currentIndex ~/ _columnCount) * stride,
+          _gridTileHeight,
+          obscured: _headerHeight,
+        );
+      }
+    });
+  }
+
+  void _scrollIntoView(
+    ScrollPosition position,
+    double start,
+    double extent, {
+    required double obscured,
+  }) {
+    final visible = position.viewportDimension - obscured;
+    if (start >= position.pixels &&
+        start + extent <= position.pixels + visible) {
+      return;
+    }
+    position.animateTo(
+      (start - (visible - extent) / 2).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+      duration: _animationDuration,
+      curve: Curves.easeOutCubic,
+    );
   }
 
   void _animateSheetTo(double size) {
