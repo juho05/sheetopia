@@ -8,6 +8,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
@@ -29,6 +30,8 @@ class MidiRepository with WidgetsBindingObserver {
   static const _connectTimeout = Duration(seconds: 20);
   static const _disconnectTimeout = Duration(seconds: 20);
   static const _reconnectBackoff = Duration(seconds: 5);
+  static const _maxReconnectBackoffDoublings = 3;
+  static const _reconnectFailureReset = Duration(minutes: 2);
   static const _devicePollInterval = Duration(seconds: 20);
 
   // Android downgrades scans running for 30 minutes to opportunistic mode.
@@ -83,6 +86,11 @@ class MidiRepository with WidgetsBindingObserver {
 
   final Map<MidiDeviceKey, Future<void>> _connectsInFlight = {};
   final Map<MidiDeviceKey, Timer> _reconnectBackoffs = {};
+  final Map<MidiDeviceKey, ({int count, Timer expiry})> _reconnectFailures = {};
+
+  final Map<String, MidiDevice> _connectedDevices = {};
+
+  int _connectionEpoch = 0;
 
   MidiRepository({required this._keyValue}) {
     WidgetsBinding.instance.addObserver(this);
@@ -201,6 +209,7 @@ class MidiRepository with WidgetsBindingObserver {
     Log.debug("Forgetting MIDI device $key");
     _rememberedKeys.add({..._rememberedKeys.value}..remove(key));
     _midiMappings.remove(key);
+    _reconnectFailures.remove(key)?.expiry.cancel();
     _updateScanning();
     await _persistRememberedDevices();
   }
@@ -465,6 +474,9 @@ class MidiRepository with WidgetsBindingObserver {
     try {
       await _midi.connectToDevice(device).timeout(_connectTimeout);
       Log.debug("Connected to MIDI device $key");
+      _connectionEpoch++;
+      _connectedDevices[device.id] = _connectedSnapshot(device);
+      _clearReconnectBackoff(key);
     } catch (_) {
       _midi.disconnectDevice(device);
       rethrow;
@@ -474,8 +486,15 @@ class MidiRepository with WidgetsBindingObserver {
   }
 
   Future<void> _refreshDevices() async {
+    final epoch = _connectionEpoch;
     final devices = await _midi.devices ?? [];
     if (_devices.isClosed) return;
+    if (epoch != _connectionEpoch) {
+      Log.debug(
+        "Discarding MIDI device list fetched before a connection change",
+      );
+      return;
+    }
     final states = devices.map(_deviceState).toList();
     if (!const ListEquality<_DeviceState>().equals(_deviceStates, states)) {
       Log.debug("MIDI devices changed: ${_describeDevices(devices)}");
@@ -486,8 +505,18 @@ class MidiRepository with WidgetsBindingObserver {
 
   void _publishDevices(List<MidiDevice> devices, [List<_DeviceState>? states]) {
     _deviceStates = states ?? devices.map(_deviceState).toList();
+    _connectedDevices
+      ..clear()
+      ..addEntries(
+        devices
+            .where((d) => d.connected)
+            .map((d) => MapEntry(d.id, _connectedSnapshot(d))),
+      );
     _devices.add(devices);
   }
+
+  static MidiDevice _connectedSnapshot(MidiDevice d) =>
+      MidiDevice(d.id, d.name, d.type, true);
 
   void _onDevicesChanged() {
     _reconnectMatching();
@@ -534,8 +563,11 @@ class MidiRepository with WidgetsBindingObserver {
   void _reconnectMatching() {
     final missing = _missingRememberedKeys();
     for (final device in _devices.value) {
-      if (device.connected) continue;
       final key = MidiDeviceKey.fromDevice(device);
+      if (device.connected) {
+        _clearReconnectBackoff(key);
+        continue;
+      }
       if (!missing.contains(key) || !_canReconnect(key)) continue;
       if (_connectsInFlight.containsKey(key)) continue;
       if (_reconnectBackoffs[key]?.isActive ?? false) continue;
@@ -548,31 +580,57 @@ class MidiRepository with WidgetsBindingObserver {
     try {
       await _connect(device);
     } catch (e) {
+      final failures = (_reconnectFailures[key]?.count ?? 0) + 1;
+      _reconnectFailures[key]?.expiry.cancel();
+      _reconnectFailures[key] = (
+        count: failures,
+        expiry: Timer(
+          _reconnectFailureReset,
+          () => _reconnectFailures.remove(key),
+        ),
+      );
+      final backoff =
+          _reconnectBackoff *
+          (1 << min(failures - 1, _maxReconnectBackoffDoublings));
       Log.debug(
-        "Reconnect to $key failed, retrying in ${_reconnectBackoff.inSeconds}s",
+        "Reconnect to $key failed, retrying in ${backoff.inSeconds}s",
         e: e,
       );
       _reconnectBackoffs[key]?.cancel();
-      _reconnectBackoffs[key] = Timer(_reconnectBackoff, () {
+      _reconnectBackoffs[key] = Timer(backoff, () {
         if (_foreground) unawaited(_refreshDevices());
       });
       return;
     }
-    _reconnectBackoffs.remove(key)?.cancel();
     Toast.show("Reconnected to ${device.name}");
     await _refreshDevices();
   }
 
+  void _clearReconnectBackoff(MidiDeviceKey key) {
+    _reconnectBackoffs.remove(key)?.cancel();
+    _reconnectFailures.remove(key)?.expiry.cancel();
+  }
+
   Future<void> _onDeviceDisconnected(MidiDevice device) async {
-    Log.debug("MIDI device ${MidiDeviceKey.fromDevice(device)} disconnected");
-    _unregisterDevice(device);
+    _connectionEpoch++;
+    final previous = _connectedDevices.remove(device.id);
+    if (previous == null) {
+      Log.debug(
+        "Ignoring disconnect of MIDI device ${device.id}: it was not connected",
+      );
+    } else {
+      Log.debug(
+        "MIDI device ${MidiDeviceKey.fromDevice(previous)} disconnected",
+      );
+      _unregisterDevice(previous);
+    }
     final devices = await _midi.devices ?? [];
     if (_devices.isClosed) return;
     for (final d in devices) {
       if (device.id == d.id) d.connected = false;
     }
     _publishDevices(devices);
-    Toast.show("${device.name} disconnected");
+    if (previous != null) Toast.show("${previous.name} disconnected");
     _onDevicesChanged();
   }
 
@@ -605,9 +663,8 @@ class MidiRepository with WidgetsBindingObserver {
     } on TimeoutException {
       Log.warn("Timed out disconnecting MIDI device $key");
       Toast.show("Could not disconnect from ${device.name}");
-      return false;
-    } finally {
       await _refreshDevices();
+      return false;
     }
   }
 
@@ -623,6 +680,9 @@ class MidiRepository with WidgetsBindingObserver {
     _pollTimer?.cancel();
     for (final timer in _reconnectBackoffs.values) {
       timer.cancel();
+    }
+    for (final failures in _reconnectFailures.values) {
+      failures.expiry.cancel();
     }
     _bleScanRestartTimer?.cancel();
     _bleScanStopTimer?.cancel();

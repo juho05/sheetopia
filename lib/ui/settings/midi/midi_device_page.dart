@@ -81,12 +81,7 @@ class MidiDevicePage extends StatelessWidget {
                                     return;
                                   }
                                   if (confirmation != true) return;
-                                  final disconnected = await viewModel
-                                      .disconnect();
-                                  if (!disconnected || !context.mounted) {
-                                    return;
-                                  }
-                                  context.pop();
+                                  await viewModel.disconnect();
                                 },
                           child: Text(
                             viewModel.disconnecting

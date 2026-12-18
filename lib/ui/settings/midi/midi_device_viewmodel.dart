@@ -14,6 +14,7 @@ import 'package:sheetopia/data/repositories/midi/midi_repository.dart';
 
 class MidiDeviceViewModel extends ChangeNotifier {
   final MidiRepository _repo;
+  final String _deviceId;
 
   MidiDevice? _device;
   MidiDevice? get device => _device;
@@ -40,13 +41,11 @@ class MidiDeviceViewModel extends ChangeNotifier {
 
   StreamSubscription? _devicesSub;
   MidiDeviceViewModel({
-    required String deviceId,
+    required this._deviceId,
     required MidiRepository midiRepository,
   }) : _repo = midiRepository {
-    _load(deviceId, _repo.devices.value);
-    _devicesSub = _repo.devices.listen((devices) {
-      _load(deviceId, devices);
-    });
+    _load(_repo.devices.value);
+    _devicesSub = _repo.devices.listen(_load);
   }
 
   Future<void> recordNextPage() async {
@@ -93,8 +92,10 @@ class MidiDeviceViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _load(String id, List<MidiDevice> devices) {
-    final device = devices.where((d) => d.id == id && d.connected).firstOrNull;
+  void _load(List<MidiDevice> devices) {
+    final device = devices
+        .where((d) => d.id == _deviceId && d.connected)
+        .firstOrNull;
     if (device == null) {
       if (_disconnecting || _gone) return;
       _gone = true;
@@ -104,15 +105,21 @@ class MidiDeviceViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> disconnect() async {
-    if (_device == null || _disconnecting || _gone) return false;
+  Future<void> disconnect() async {
+    if (_device == null || _disconnecting || _gone) return;
     _disconnecting = true;
     notifyListeners();
     try {
-      return await _repo.disconnectDevice(_device!);
+      _gone = await _repo.disconnectDevice(_device!);
     } finally {
       _disconnecting = false;
-      if (!_disposed) notifyListeners();
+      if (!_disposed) {
+        if (_gone) {
+          notifyListeners();
+        } else {
+          _load(_repo.devices.value);
+        }
+      }
     }
   }
 

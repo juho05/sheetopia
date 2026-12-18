@@ -549,8 +549,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: a8b4e5e8aab4ce2afea04f86fb8909d911cc188d
-      resolved-ref: a8b4e5e8aab4ce2afea04f86fb8909d911cc188d
+      ref: "02d44495457ab6eda25d428843ea1cdde61bf0ee"
+      resolved-ref: "02d44495457ab6eda25d428843ea1cdde61bf0ee"
       url: "https://github.com/juho05/FlutterMidiCommand"
     source: git
     version: "0.6.0"

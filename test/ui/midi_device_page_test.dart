@@ -6,6 +6,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'dart:async';
+
 import 'package:flutter_midi_command/flutter_midi_command.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -22,8 +24,14 @@ class _FakeMidiRepository implements MidiRepository {
   @override
   ValueStream<List<MidiDevice>> get devices => subject.stream;
 
+  Completer<bool>? disconnect;
+
   @override
   MidiMappings getMidiMappings(MidiDevice device) => MidiMappings();
+
+  @override
+  Future<bool> disconnectDevice(MidiDevice device) =>
+      (disconnect = Completer()).future;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -100,6 +108,83 @@ void main() {
 
     await tester.tap(find.text("Cancel"));
     await tester.pumpAndSettle();
+    expect(find.byType(MidiDevicePage), findsNothing);
+    expect(find.text("back"), findsOneWidget);
+  });
+
+  Future<void> confirmDisconnect(WidgetTester tester) async {
+    await tester.tap(find.text("Disconnect"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Yes"));
+    await tester.pump();
+    expect(find.text("Disconnecting\u2026"), findsOneWidget);
+  }
+
+  testWidgets("closes after a disconnect that finishes", (tester) async {
+    await pumpPage(tester);
+    await confirmDisconnect(tester);
+
+    repo.subject.add([MidiDevice("dev1", "Pedal", "native", false)]);
+    await tester.pumpAndSettle();
+    expect(find.byType(MidiDevicePage), findsOneWidget);
+
+    repo.disconnect!.complete(true);
+    await tester.pumpAndSettle();
+    expect(find.byType(MidiDevicePage), findsNothing);
+    expect(find.text("back"), findsOneWidget);
+  });
+
+  testWidgets("closes after a successful disconnect while still listed", (
+    tester,
+  ) async {
+    await pumpPage(tester);
+    await confirmDisconnect(tester);
+
+    repo.disconnect!.complete(true);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MidiDevicePage), findsNothing);
+    expect(find.text("back"), findsOneWidget);
+  });
+
+  testWidgets("stays open after a timed out disconnect", (tester) async {
+    await pumpPage(tester);
+    await confirmDisconnect(tester);
+
+    repo.disconnect!.complete(false);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MidiDevicePage), findsOneWidget);
+    expect(find.text("Disconnect"), findsOneWidget);
+  });
+
+  testWidgets("closes when the device left during a timed out disconnect", (
+    tester,
+  ) async {
+    await pumpPage(tester);
+    await confirmDisconnect(tester);
+
+    repo.subject.add([]);
+    await tester.pumpAndSettle();
+    repo.disconnect!.complete(false);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MidiDevicePage), findsNothing);
+  });
+
+  testWidgets("does not pop another page when left while disconnecting", (
+    tester,
+  ) async {
+    await pumpPage(tester);
+    await confirmDisconnect(tester);
+
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.pop();
+    await tester.pump();
+    repo.subject.add([]);
+    repo.disconnect!.complete(true);
+    await tester.pumpAndSettle();
+
     expect(find.byType(MidiDevicePage), findsNothing);
     expect(find.text("back"), findsOneWidget);
   });
