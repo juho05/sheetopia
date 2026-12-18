@@ -75,15 +75,19 @@ class _BookmarkDialogState extends State<BookmarkDialog> {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.headlineSmall,
           ),
-          TextField(
-            controller: _controller,
-            focusNode: _focus,
-            textCapitalization: TextCapitalization.sentences,
-            onTapOutside: (_) => _focus.unfocus(),
-            onSubmitted: (_) => _save(),
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              labelText: "Name (optional)",
+          Flexible(
+            child: SingleChildScrollView(
+              child: TextField(
+                controller: _controller,
+                focusNode: _focus,
+                textCapitalization: TextCapitalization.sentences,
+                onTapOutside: (_) => _focus.unfocus(),
+                onSubmitted: (_) => _save(),
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  labelText: "Name (optional)",
+                ),
+              ),
             ),
           ),
           Row(

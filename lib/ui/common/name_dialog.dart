@@ -83,18 +83,22 @@ class _NameDialogState extends State<NameDialog> {
             style: theme.textTheme.headlineSmall,
           ),
           const SizedBox(height: 4),
-          TextField(
-            controller: _controller,
-            focusNode: _focus,
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) => _submit(),
-            onTapOutside: (event) => _focus.unfocus(),
-            decoration: InputDecoration(
-              border: const OutlineInputBorder(),
-              labelText: "Name",
-              errorText: _error,
+          Flexible(
+            child: SingleChildScrollView(
+              child: TextField(
+                controller: _controller,
+                focusNode: _focus,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _submit(),
+                onTapOutside: (event) => _focus.unfocus(),
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  labelText: "Name",
+                  errorText: _error,
+                ),
+              ),
             ),
           ),
           Row(
