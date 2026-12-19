@@ -45,7 +45,7 @@ dependencies:
   flutter_midi_command:
     git:
       url: https://github.com/juho05/FlutterMidiCommand
-      ref: 02d44495457ab6eda25d428843ea1cdde61bf0ee
+      ref: bfddd24ac99c219553a27f5bd3246a63c38e9558
   collection: ^1.19.1
   window_manager: ^0.5.1
   flutter_fullscreen: ^1.2.0

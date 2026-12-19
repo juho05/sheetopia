@@ -89,6 +89,7 @@ class MidiRepository with WidgetsBindingObserver {
   final Map<MidiDeviceKey, ({int count, Timer expiry})> _reconnectFailures = {};
 
   final Map<String, MidiDevice> _connectedDevices = {};
+  final Map<String, int> _connectEpochs = {};
 
   int _connectionEpoch = 0;
 
@@ -464,17 +465,27 @@ class MidiRepository with WidgetsBindingObserver {
     _bleScanStopTimer = null;
   }
 
-  Future<void> _connect(MidiDevice device) {
+  Future<void> _connect(MidiDevice device, {bool retryPairing = false}) {
     final key = MidiDeviceKey.fromDevice(device);
-    return _connectsInFlight[key] ??= _doConnect(device, key);
+    return _connectsInFlight[key] ??= _doConnect(
+      device,
+      key,
+      retryPairing: retryPairing,
+    );
   }
 
-  Future<void> _doConnect(MidiDevice device, MidiDeviceKey key) async {
+  Future<void> _doConnect(
+    MidiDevice device,
+    MidiDeviceKey key, {
+    required bool retryPairing,
+  }) async {
     Log.debug("Connecting to MIDI device $key");
     try {
-      await _midi.connectToDevice(device).timeout(_connectTimeout);
+      await _midi
+          .connectToDevice(device, retryPairing: retryPairing)
+          .timeout(_connectTimeout);
       Log.debug("Connected to MIDI device $key");
-      _connectionEpoch++;
+      _connectEpochs[device.id] = ++_connectionEpoch;
       _connectedDevices[device.id] = _connectedSnapshot(device);
       _clearReconnectBackoff(key);
     } catch (_) {
@@ -612,7 +623,7 @@ class MidiRepository with WidgetsBindingObserver {
   }
 
   Future<void> _onDeviceDisconnected(MidiDevice device) async {
-    _connectionEpoch++;
+    final disconnectEpoch = ++_connectionEpoch;
     final previous = _connectedDevices.remove(device.id);
     if (previous == null) {
       Log.debug(
@@ -624,10 +635,19 @@ class MidiRepository with WidgetsBindingObserver {
       );
       _unregisterDevice(previous);
     }
-    final devices = await _midi.devices ?? [];
-    if (_devices.isClosed) return;
-    for (final d in devices) {
-      if (device.id == d.id) d.connected = false;
+    // A list fetched before a connection change would undo that change.
+    List<MidiDevice> devices;
+    int epoch;
+    do {
+      epoch = _connectionEpoch;
+      devices = await _midi.devices ?? [];
+      if (_devices.isClosed) return;
+    } while (epoch != _connectionEpoch);
+    final reconnected = (_connectEpochs[device.id] ?? 0) > disconnectEpoch;
+    if (!reconnected) {
+      for (final d in devices) {
+        if (device.id == d.id) d.connected = false;
+      }
     }
     _publishDevices(devices);
     if (previous != null) Toast.show("${previous.name} disconnected");
@@ -637,7 +657,7 @@ class MidiRepository with WidgetsBindingObserver {
   Future<void> connectDevice(MidiDevice device) async {
     final key = MidiDeviceKey.fromDevice(device);
     try {
-      await _connect(device);
+      await _connect(device, retryPairing: true);
       await _rememberAndPersist(key);
     } catch (e) {
       Log.warn("Failed to connect to MIDI device $key", e: e);

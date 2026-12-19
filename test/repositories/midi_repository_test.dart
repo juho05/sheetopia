@@ -25,6 +25,7 @@ class _FakeMidiPlatform extends MidiCommandPlatform {
   final setup = StreamController<String>.broadcast();
   final disconnects = StreamController<MidiDevice>.broadcast();
   final List<String> connects = [];
+  final List<bool> retryPairings = [];
   bool failConnects = false;
   bool shareDevices = false;
   Completer<void>? connectGate;
@@ -33,6 +34,7 @@ class _FakeMidiPlatform extends MidiCommandPlatform {
   void reset() {
     deviceList = [];
     connects.clear();
+    retryPairings.clear();
     failConnects = false;
     shareDevices = false;
     connectGate = null;
@@ -54,8 +56,10 @@ class _FakeMidiPlatform extends MidiCommandPlatform {
   Future<void> connectToDevice(
     MidiDevice device, {
     List<MidiPort>? ports,
+    bool retryPairing = false,
   }) async {
     connects.add(device.id);
+    retryPairings.add(retryPairing);
     await connectGate?.future;
     if (failConnects) throw Exception("unreachable");
     for (final d in deviceList) {
@@ -215,6 +219,80 @@ void main() {
     await tester.pump();
 
     expect(find.text("Pedal disconnected"), findsOneWidget);
+  });
+
+  testWidgets(
+    "device list fetched across a disconnect does not undo a connect",
+    (tester) async {
+      keyValue.remembered = [
+        RememberedDevice(
+          name: "Pedal",
+          type: "native",
+          mappings: MidiMappings(),
+        ),
+      ];
+      platform.deviceList = [
+        MidiDevice("1", "Pedal", "native", false),
+        MidiDevice("AA:BB", "Other", "BLE", false),
+      ];
+      platform.connectGate = Completer();
+      final repo = await pumpRepository(tester);
+      expect(platform.connects, ["1"]);
+
+      platform.devicesGate = Completer();
+      platform.disconnects.add(MidiDevice("AA:BB", "AA:BB", "BLE", false));
+      await tester.pump();
+      platform.connectGate!.complete();
+      await tester.pump();
+      platform.devicesGate!.complete();
+      await tester.pump();
+      await tester.pump();
+
+      expect(platform.connects, ["1"]);
+      expect(repo.devices.value.where((d) => d.connected).map((d) => d.id), [
+        "1",
+      ]);
+    },
+  );
+
+  testWidgets("disconnect does not undo a reconnect that finished meanwhile", (
+    tester,
+  ) async {
+    keyValue.remembered = [
+      RememberedDevice(name: "Pedal", type: "native", mappings: MidiMappings()),
+    ];
+    platform.deviceList = [MidiDevice("1", "Pedal", "native", false)];
+    platform.connectGate = Completer();
+    final repo = await pumpRepository(tester);
+    expect(platform.connects, ["1"]);
+
+    platform.devicesGate = Completer();
+    platform.disconnects.add(MidiDevice("1", "1", "native", false));
+    await tester.pump();
+    platform.connectGate!.complete();
+    await tester.pump();
+    platform.devicesGate!.complete();
+    await tester.pump();
+    await tester.pump();
+
+    expect(platform.connects, ["1"]);
+    expect(repo.devices.value.single.connected, isTrue);
+  });
+
+  testWidgets("only manual connects retry a failed pairing", (tester) async {
+    keyValue.remembered = [
+      RememberedDevice(name: "Pedal", type: "native", mappings: MidiMappings()),
+    ];
+    platform.deviceList = [
+      MidiDevice("1", "Pedal", "native", false),
+      MidiDevice("2", "Other", "native", false),
+    ];
+    final repo = await pumpRepository(tester);
+    expect(platform.retryPairings, [false]);
+
+    await repo.connectDevice(repo.devices.value.last);
+    expect(platform.connects, ["1", "2"]);
+    expect(platform.retryPairings, [false, true]);
   });
 
   testWidgets("failed connect attempt reported as disconnect shows no toast", (

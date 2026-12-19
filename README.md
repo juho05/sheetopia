@@ -46,7 +46,7 @@ Available on: [Windows](#windows), [macOS](#macos), [Linux](#linux), [Android](#
     - [x] Bluetooth MIDI (incl. BLE)
 - [x] Optional half-page turn mode with movable split
 - [x] [Sync your sheet music across your devices](https://github.com/juho05/sheetopia-sync)
-- [x] Full offline support.
+- [x] Full offline support
 - [x] Practice management and tracking
     - [x] Exercises with categories, tags and other metadata
     - [x] Add/link multiple scores to exercises
