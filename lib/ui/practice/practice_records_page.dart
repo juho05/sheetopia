@@ -91,6 +91,7 @@ class _PracticeRecordsPageState extends State<PracticeRecordsPage> {
       exerciseId: input.exerciseId,
       startedAt: input.startedAt,
       duration: input.duration,
+      notes: input.notes,
     );
   }
 
@@ -103,12 +104,14 @@ class _PracticeRecordsPageState extends State<PracticeRecordsPage> {
       exerciseDeleted: item.exerciseName == null,
       startedAt: record.startedAt,
       duration: record.duration,
+      notes: record.notes,
     );
     if (input == null) return;
     await _viewModel.update(
       record.id,
       startedAt: input.startedAt,
       duration: input.duration,
+      notes: input.notes,
     );
   }
 

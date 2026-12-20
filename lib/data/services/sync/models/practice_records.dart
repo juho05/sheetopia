@@ -22,9 +22,12 @@ class PracticeRecordMetadataModel {
   @DateTimeConverter()
   final DateTime? startedAt;
 
+  final String? notes;
+
   PracticeRecordMetadataModel({
     required this.duration,
     required this.startedAt,
+    required this.notes,
   });
 
   factory PracticeRecordMetadataModel.fromJson(Map<String, dynamic> json) =>

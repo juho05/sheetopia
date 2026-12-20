@@ -365,6 +365,7 @@ void main() {
         exerciseId: exercise,
         startedAt: startedAt,
         duration: const Duration(minutes: 12),
+        notes: "Tempo 108 BPM\nLeft hand felt much steadier.",
       );
 
       await updated;
@@ -374,7 +375,28 @@ void main() {
       expect(record.routineId, isNull);
       expect(record.startedAt, startedAt);
       expect(record.duration, const Duration(minutes: 12));
+      expect(record.notes, "Tempo 108 BPM\nLeft hand felt much steadier.");
       expect((await allRecords()).single.uploaded, isFalse);
+    });
+
+    test("editing notes updates, preserves when omitted, and clears", () async {
+      final exercise = await createExercise("Scales");
+      final recordId = await repo.createRecord(
+        exerciseId: exercise,
+        startedAt: DateTime(2026, 3, 4, 10, 30),
+        duration: const Duration(minutes: 10),
+        notes: "Initial notes",
+      );
+
+      await repo.updateRecord(recordId, duration: const Duration(minutes: 15));
+      expect((await repo.getRecord(recordId))!.notes, "Initial notes");
+
+      final longNotes = List.filled(200, "Tempo 120 BPM - clean legato.").join("\n");
+      await repo.updateRecord(recordId, notes: longNotes);
+      expect((await repo.getRecord(recordId))!.notes, longNotes);
+
+      await repo.updateRecord(recordId, notes: "");
+      expect((await repo.getRecord(recordId))!.notes, isNull);
     });
 
     test("manual records must be positive, past and within a day", () async {

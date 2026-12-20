@@ -1497,6 +1497,7 @@ class PracticeRepository {
     routineEntryId: row.routineEntry,
     startedAt: row.startedAt.toLocal(),
     duration: row.duration,
+    notes: row.notes,
     runningSince: row.runningSince?.toLocal(),
   );
 
@@ -1521,6 +1522,7 @@ class PracticeRepository {
     required String exerciseId,
     required DateTime startedAt,
     required Duration duration,
+    String notes = "",
   }) async {
     _checkManualRecord(startedAt, duration);
     final recordId = _db.newId();
@@ -1530,6 +1532,7 @@ class PracticeRepository {
         exercise: exerciseId,
         startedAt: startedAt.toUtc(),
         duration: Value(duration),
+        notes: notes.isNotEmpty ? Value(notes) : const Value(null),
         updatedAt: Value(DateTime.now().toUtc()),
         uploaded: const Value(false),
       ),
@@ -1605,6 +1608,7 @@ class PracticeRepository {
       routineEntryId: routineEntryId,
       startedAt: startedAt,
       duration: Duration.zero,
+      notes: null,
       runningSince: runningSince,
     );
   }
@@ -1664,6 +1668,7 @@ class PracticeRepository {
         routineEntryId: current.routineEntryId,
         startedAt: current.startedAt,
         duration: Duration.zero,
+        notes: current.notes,
         runningSince: null,
       );
     }
@@ -1684,6 +1689,7 @@ class PracticeRepository {
       routineEntryId: current.routineEntryId,
       startedAt: current.startedAt,
       duration: duration,
+      notes: current.notes,
       runningSince: stop ? null : at,
     );
   }
@@ -1859,6 +1865,7 @@ class PracticeRepository {
     String recordId, {
     DateTime? startedAt,
     Duration? duration,
+    String? notes,
   }) async {
     final record = await getRecord(recordId);
     if (record == null) return;
@@ -1877,6 +1884,9 @@ class PracticeRepository {
                 ? const Value.absent()
                 : Value(startedAt.toUtc()),
             duration: duration == null ? const Value.absent() : Value(duration),
+            notes: notes == null
+                ? const Value.absent()
+                : (notes.isNotEmpty ? Value(notes) : const Value(null)),
             updatedAt: Value(DateTime.now().toUtc()),
             uploaded: const Value(false),
           ),
