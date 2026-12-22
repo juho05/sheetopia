@@ -230,6 +230,7 @@ void main() {
         routineEntry: const Value(routineEntryId),
         startedAt: contentTime,
         duration: const Value(Duration(minutes: 7)),
+        notes: const Value("Metronome 96 BPM, smooth transitions"),
         updatedAt: Value(contentTime),
       ),
     );
@@ -650,6 +651,7 @@ void main() {
     expect(record.routineEntry, routineEntryId);
     expect(record.startedAt, contentTime);
     expect(record.duration, const Duration(minutes: 7));
+    expect(record.notes, "Metronome 96 BPM, smooth transitions");
     expect(record.runningSince, isNull);
     expect(record.updatedAt, contentTime);
     expect(record.writtenAt, isNotNull);

@@ -26,6 +26,7 @@ void main() {
     routineEntryId: routineEntryId,
     startedAt: startedAt,
     duration: duration,
+    notes: null,
     runningSince: runningSince,
   );
 

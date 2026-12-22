@@ -192,13 +192,91 @@ void main() {
     await settle(tester);
     await tester.tap(find.text("Scales").last);
     await tester.pumpAndSettle();
+
+    final minutesRect = tester.getRect(
+      find.widgetWithText(TextField, "Minutes"),
+    );
+    final secondsRect = tester.getRect(
+      find.widgetWithText(TextField, "Seconds"),
+    );
+    final notesFinder = find.widgetWithText(TextField, "Notes");
+    final notesRect = tester.getRect(notesFinder);
+    expect(notesRect.top, greaterThanOrEqualTo(minutesRect.bottom));
+    expect(notesRect.left, closeTo(minutesRect.left, 0.01));
+    expect(notesRect.right, closeTo(secondsRect.right, 0.01));
+
     await tester.enterText(find.widgetWithText(TextField, "Minutes"), "3");
+    await tester.enterText(notesFinder, "100 BPM\nClean articulation");
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, "Add"));
     await settle(tester);
 
     final records = await repo.getRecords(size: 10);
     expect(records.single.duration, const Duration(minutes: 3));
+    expect(records.single.notes, "100 BPM\nClean articulation");
     expect(find.text("Scales"), findsOneWidget);
+  });
+
+  testWidgets("editing a record loads, updates, and clears notes", (
+    tester,
+  ) async {
+    final exercise = await createExercise("Scales");
+    final recordId = await repo.createRecord(
+      exerciseId: exercise,
+      startedAt: DateTime(2026, 3, 1, 10),
+      duration: const Duration(minutes: 5),
+      notes: "90 BPM warm-up",
+    );
+    await pumpRecords(tester);
+
+    await tester.tap(find.text("Scales"));
+    await tester.pumpAndSettle();
+
+    final notesFinder = find.widgetWithText(TextField, "Notes");
+    expect(
+      tester.widget<TextField>(notesFinder).controller?.text,
+      "90 BPM warm-up",
+    );
+
+    await tester.enterText(notesFinder, "110 BPM felt smooth");
+    await tester.pump();
+    await tester.tap(find.text("Save"));
+    await settle(tester);
+    expect((await repo.getRecord(recordId))!.notes, "110 BPM felt smooth");
+
+    await tester.tap(find.text("Scales"));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, "Notes"), "");
+    await tester.pump();
+    await tester.tap(find.text("Save"));
+    await settle(tester);
+    expect((await repo.getRecord(recordId))!.notes, isNull);
+  });
+
+  testWidgets("record dialog fits above keyboard on a landscape phone", (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final exercise = await createExercise("Scales");
+    await repo.createRecord(
+      exerciseId: exercise,
+      startedAt: DateTime(2026, 3, 1, 10),
+      duration: const Duration(minutes: 5),
+      notes: "Line 1\nLine 2\nLine 3",
+    );
+    await pumpRecords(tester);
+
+    await tester.tap(find.text("Scales"));
+    await tester.pumpAndSettle();
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text("Cancel"));
+    await tester.pumpAndSettle();
   });
 }

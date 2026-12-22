@@ -13,6 +13,7 @@ class PracticeRecord {
   final String? routineEntryId;
   final DateTime startedAt;
   final Duration duration;
+  final String? notes;
 
   /// Non-null while the stopwatch runs, set to the last checkpoint.
   final DateTime? runningSince;
@@ -24,6 +25,7 @@ class PracticeRecord {
     required this.routineEntryId,
     required this.startedAt,
     required this.duration,
+    required this.notes,
     required this.runningSince,
   });
 

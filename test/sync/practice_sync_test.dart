@@ -408,6 +408,7 @@ void main() {
     DateTime? writtenAt,
     bool uploaded = true,
     DateTime? runningSince,
+    String? notes,
   }) => db.managers.practiceRecordsTable.create(
     (o) => o(
       id: recordId,
@@ -416,6 +417,7 @@ void main() {
       routineEntry: const Value(entryId),
       startedAt: contentTime,
       duration: const Value(Duration(minutes: 3)),
+      notes: Value(notes),
       runningSince: Value(runningSince),
       updatedAt: Value(contentTime),
       writtenAt: Value(writtenAt),
@@ -489,7 +491,7 @@ void main() {
     await createCategory(uploaded: false);
     await createExercise(uploaded: false, category: categoryId);
     await createRoutine(uploaded: false, withEntry: true);
-    await createRecord(uploaded: false);
+    await createRecord(uploaded: false, notes: "Tempo 104 BPM");
 
     await syncAndWait();
 
@@ -512,6 +514,7 @@ void main() {
       const Duration(minutes: 3).inMilliseconds,
     );
     expect(service.uploadedRecordMetadata[recordId]?.startedAt, contentTime);
+    expect(service.uploadedRecordMetadata[recordId]?.notes, "Tempo 104 BPM");
 
     expect(
       await db.managers.exercisesTable
@@ -647,6 +650,7 @@ void main() {
         metadata: PracticeRecordMetadataModel(
           duration: const Duration(minutes: 3).inMilliseconds,
           startedAt: contentTime,
+          notes: "Metronome 96 BPM",
         ),
         updatedAt: remoteTime,
       ),
@@ -703,6 +707,7 @@ void main() {
     expect(record.routineEntry, entryId);
     expect(record.startedAt, contentTime);
     expect(record.duration, const Duration(minutes: 3));
+    expect(record.notes, "Metronome 96 BPM");
     expect(record.uploaded, isTrue);
   });
 
@@ -1054,6 +1059,7 @@ void main() {
         metadata: PracticeRecordMetadataModel(
           duration: const Duration(minutes: 1).inMilliseconds,
           startedAt: contentTime,
+          notes: "",
         ),
         updatedAt: contentTime,
       ),
@@ -1081,6 +1087,7 @@ void main() {
         metadata: PracticeRecordMetadataModel(
           duration: const Duration(minutes: 7).inMilliseconds,
           startedAt: contentTime,
+          notes: "",
         ),
         updatedAt: remoteTime,
       ),
@@ -1093,6 +1100,59 @@ void main() {
         .getSingle();
     expect(record.duration, const Duration(minutes: 7));
     expect(record.runningSince, runningSince);
+  });
+
+  test("remote record without notes field preserves local notes", () async {
+    await createExercise();
+    await createRecord(notes: "Keep these notes");
+    service.records = [
+      PracticeRecordModel(
+        id: recordId,
+        exerciseId: exerciseId,
+        routineId: routineId,
+        routineEntryId: entryId,
+        metadata: PracticeRecordMetadataModel(
+          duration: const Duration(minutes: 6).inMilliseconds,
+          startedAt: contentTime,
+          notes: null,
+        ),
+        updatedAt: remoteTime,
+      ),
+    ];
+
+    await syncAndWait();
+
+    final record = await db.managers.practiceRecordsTable
+        .filter((f) => f.id(recordId))
+        .getSingle();
+    expect(record.duration, const Duration(minutes: 6));
+    expect(record.notes, "Keep these notes");
+  });
+
+  test("remote record with empty notes clears local notes", () async {
+    await createExercise();
+    await createRecord(notes: "Old notes");
+    service.records = [
+      PracticeRecordModel(
+        id: recordId,
+        exerciseId: exerciseId,
+        routineId: routineId,
+        routineEntryId: entryId,
+        metadata: PracticeRecordMetadataModel(
+          duration: const Duration(minutes: 3).inMilliseconds,
+          startedAt: contentTime,
+          notes: "",
+        ),
+        updatedAt: remoteTime,
+      ),
+    ];
+
+    await syncAndWait();
+
+    final record = await db.managers.practiceRecordsTable
+        .filter((f) => f.id(recordId))
+        .getSingle();
+    expect(record.notes, isNull);
   });
 
   test("a discarded record is deleted on the server", () async {

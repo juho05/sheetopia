@@ -17,6 +17,7 @@ typedef PracticeRecordInput = ({
   String exerciseId,
   DateTime startedAt,
   Duration duration,
+  String notes,
 });
 
 class PracticeRecordDialog extends StatefulWidget {
@@ -25,6 +26,7 @@ class PracticeRecordDialog extends StatefulWidget {
   final bool exerciseDeleted;
   final DateTime? startedAt;
   final Duration? duration;
+  final String? notes;
 
   const PracticeRecordDialog._({
     this.exerciseId,
@@ -32,6 +34,7 @@ class PracticeRecordDialog extends StatefulWidget {
     this.exerciseDeleted = false,
     this.startedAt,
     this.duration,
+    this.notes,
   });
 
   bool get _editing => exerciseId != null;
@@ -50,6 +53,7 @@ class PracticeRecordDialog extends StatefulWidget {
     bool exerciseDeleted = false,
     required DateTime startedAt,
     required Duration duration,
+    String? notes,
   }) {
     return showSheetopiaDialog<PracticeRecordInput>(
       context: context,
@@ -59,6 +63,7 @@ class PracticeRecordDialog extends StatefulWidget {
         exerciseDeleted: exerciseDeleted,
         startedAt: startedAt,
         duration: duration,
+        notes: notes,
       ),
     );
   }
@@ -76,6 +81,8 @@ class _PracticeRecordDialogState extends State<PracticeRecordDialog> {
 
   late final TextEditingController _minutesController;
   late final TextEditingController _secondsController;
+  late final TextEditingController _notesController;
+  final FocusNode _notesFocus = FocusNode();
 
   @override
   void initState() {
@@ -92,12 +99,15 @@ class _PracticeRecordDialogState extends State<PracticeRecordDialog> {
     _secondsController = TextEditingController(
       text: widget._editing ? duration.inSeconds.remainder(60).toString() : "",
     );
+    _notesController = TextEditingController(text: widget.notes ?? "");
   }
 
   @override
   void dispose() {
     _minutesController.dispose();
     _secondsController.dispose();
+    _notesController.dispose();
+    _notesFocus.dispose();
     super.dispose();
   }
 
@@ -159,6 +169,7 @@ class _PracticeRecordDialogState extends State<PracticeRecordDialog> {
       exerciseId: exerciseId,
       startedAt: _startedAt,
       duration: _duration,
+      notes: _notesController.text,
     ));
   }
 
@@ -224,83 +235,109 @@ class _PracticeRecordDialogState extends State<PracticeRecordDialog> {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.headlineSmall,
           ),
-          if (widget._editing)
-            Text(
-              _exerciseName ?? "",
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                fontStyle: widget.exerciseDeleted ? FontStyle.italic : null,
-              ),
-            )
-          else
-            OutlinedButton.icon(
-              onPressed: _pickExercise,
-              icon: const Icon(Symbols.exercise),
-              label: Text(
-                _exerciseName ?? "Select exercise",
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          Row(
-            spacing: 8,
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _pickDay,
-                  icon: const Icon(Symbols.calendar_today),
-                  label: Text(
-                    localizations.formatMediumDate(startedAt),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _pickTime,
-                  icon: const Icon(Symbols.schedule),
-                  label: Text(
-                    localizations.formatTimeOfDay(
-                      TimeOfDay.fromDateTime(startedAt),
-                      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
-                        context,
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  if (widget._editing)
+                    Text(
+                      _exerciseName ?? "",
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontStyle: widget.exerciseDeleted
+                            ? FontStyle.italic
+                            : null,
+                      ),
+                    )
+                  else
+                    OutlinedButton.icon(
+                      onPressed: _pickExercise,
+                      icon: const Icon(Symbols.exercise),
+                      label: Text(
+                        _exerciseName ?? "Select exercise",
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _pickDay,
+                          icon: const Icon(Symbols.calendar_today),
+                          label: Text(
+                            localizations.formatMediumDate(startedAt),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _pickTime,
+                          icon: const Icon(Symbols.schedule),
+                          label: Text(
+                            localizations.formatTimeOfDay(
+                              TimeOfDay.fromDateTime(startedAt),
+                              alwaysUse24HourFormat:
+                                  MediaQuery.alwaysUse24HourFormatOf(context),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ),
-            ],
-          ),
-          Row(
-            spacing: 8,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _DurationField(
-                  controller: _minutesController,
-                  label: "Minutes",
-                  autofocus: widget._editing,
-                  onChanged: () => setState(() {}),
-                  onSubmitted: _submit,
-                ),
-              ),
-              Expanded(
-                child: _DurationField(
-                  controller: _secondsController,
-                  label: "Seconds",
-                  onChanged: () => setState(() {}),
-                  onSubmitted: _submit,
-                ),
-              ),
-            ],
-          ),
-          if (error != null)
-            Text(
-              error,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.error,
+                  Row(
+                    spacing: 8,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _DurationField(
+                          controller: _minutesController,
+                          label: "Minutes",
+                          autofocus: widget._editing,
+                          onChanged: () => setState(() {}),
+                          onSubmitted: _submit,
+                        ),
+                      ),
+                      Expanded(
+                        child: _DurationField(
+                          controller: _secondsController,
+                          label: "Seconds",
+                          onChanged: () => setState(() {}),
+                          onSubmitted: _submit,
+                        ),
+                      ),
+                    ],
+                  ),
+                  TextField(
+                    controller: _notesController,
+                    focusNode: _notesFocus,
+                    keyboardType: TextInputType.multiline,
+                    textCapitalization: TextCapitalization.sentences,
+                    minLines: 3,
+                    maxLines: 6,
+                    onTapOutside: (event) => _notesFocus.unfocus(),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      labelText: "Notes",
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                  if (error != null)
+                    Text(
+                      error,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.error,
+                      ),
+                    ),
+                ],
               ),
             ),
+          ),
           Row(
             spacing: 8,
             mainAxisAlignment: MainAxisAlignment.end,

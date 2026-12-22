@@ -409,6 +409,7 @@ class ImportExportRepository extends ChangeNotifier {
                   metadata: PracticeRecordMetadataModel(
                     duration: r.duration.inMilliseconds,
                     startedAt: r.startedAt.toUtc(),
+                    notes: r.notes ?? "",
                   ),
                   updatedAt: r.updatedAt.toUtc(),
                 ),
@@ -871,6 +872,7 @@ class ImportExportRepository extends ChangeNotifier {
     for (final r in records) {
       final duration = r.metadata.duration;
       final startedAt = r.metadata.startedAt;
+      final notes = r.metadata.notes;
       final result = await _db.managers.practiceRecordsTable
           .createReturningOrNull(
             (o) => o(
@@ -880,6 +882,7 @@ class ImportExportRepository extends ChangeNotifier {
               routineEntry: Value(r.routineEntryId),
               startedAt: (startedAt ?? r.updatedAt).toUtc(),
               duration: Value(Duration(milliseconds: duration ?? 0)),
+              notes: optionalStringValue(notes),
               updatedAt: Value(r.updatedAt.toUtc()),
               writtenAt: Value(importedAt),
               uploaded: const Value(false),
@@ -891,6 +894,7 @@ class ImportExportRepository extends ChangeNotifier {
                 routineEntry: excluded.routineEntry,
                 startedAt: startedAt != null ? excluded.startedAt : null,
                 duration: duration != null ? excluded.duration : null,
+                notes: notes != null ? excluded.notes : null,
                 uploaded: excluded.uploaded,
                 updatedAt: excluded.updatedAt,
                 writtenAt: excluded.writtenAt,

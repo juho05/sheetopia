@@ -57,17 +57,25 @@ class PracticeRecordsViewModel extends ChangeNotifier {
     required String exerciseId,
     required DateTime startedAt,
     required Duration duration,
+    String notes = "",
   }) => _repo.createRecord(
     exerciseId: exerciseId,
     startedAt: startedAt,
     duration: duration,
+    notes: notes,
   );
 
   Future<void> update(
     String recordId, {
     required DateTime startedAt,
     required Duration duration,
-  }) => _repo.updateRecord(recordId, startedAt: startedAt, duration: duration);
+    String? notes,
+  }) => _repo.updateRecord(
+    recordId,
+    startedAt: startedAt,
+    duration: duration,
+    notes: notes,
+  );
 
   Future<void> delete(String recordId) => _repo.deleteRecord(recordId);
 

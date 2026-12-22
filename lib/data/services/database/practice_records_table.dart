@@ -33,6 +33,8 @@ class PracticeRecordsTable extends Table {
       .map(const DurationConverter())
       .withDefault(const Constant(0))();
 
+  late final notes = text().nullable()();
+
   // total elapsed is duration + (now - runningSince). Local only, never synced.
   // Null if the stopwatch is not running.
   late final runningSince = dateTime().nullable()();

@@ -82,7 +82,7 @@ class Database extends _$Database {
   Database([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 22;
+  int get schemaVersion => 23;
 
   DatabaseDowngradeException? _downgrade;
 
@@ -277,6 +277,12 @@ class Database extends _$Database {
             },
             from21To22: (m, schema) async {
               await m.createTable(schema.scoreBookmarks);
+            },
+            from22To23: (m, schema) async {
+              await m.addColumn(
+                schema.practiceRecords,
+                schema.practiceRecords.notes,
+              );
             },
           ),
         ),

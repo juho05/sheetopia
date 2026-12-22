@@ -1417,6 +1417,7 @@ class SyncRepository {
           metadata: PracticeRecordMetadataModel(
             duration: r.duration.inMilliseconds,
             startedAt: r.startedAt.toUtc(),
+            notes: r.notes ?? "",
           ),
           updatedAt: r.updatedAt.toUtc(),
           writtenAt: sendWrittenAt ? r.writtenAt?.toUtc() : null,
@@ -1469,6 +1470,7 @@ class SyncRepository {
         }
         final duration = r.metadata.duration;
         final startedAt = r.metadata.startedAt;
+        final notes = r.metadata.notes;
         // runningSince stays out, a record running here is never stopped remotely
         final result = await _db.managers.practiceRecordsTable
             .createReturningOrNull(
@@ -1479,6 +1481,7 @@ class SyncRepository {
                 routineEntry: Value(r.routineEntryId),
                 startedAt: (startedAt ?? r.updatedAt).toUtc(),
                 duration: Value(Duration(milliseconds: duration ?? 0)),
+                notes: optionalStringValue(notes),
                 updatedAt: Value(r.updatedAt.toUtc()),
                 uploaded: const Value(true),
               ),
@@ -1489,6 +1492,7 @@ class SyncRepository {
                   routineEntry: excluded.routineEntry,
                   startedAt: startedAt != null ? excluded.startedAt : null,
                   duration: duration != null ? excluded.duration : null,
+                  notes: notes != null ? excluded.notes : null,
                   uploaded: excluded.uploaded,
                   updatedAt: excluded.updatedAt,
                 ),
