@@ -19,6 +19,7 @@ Set-Location $Src
 Step 'git config' { git config --global --add safe.directory '*' }
 Step 'flutter config' { flutter --suppress-analytics config --no-analytics }
 Step 'Dependencies' { flutter pub get }
+Step 'Generate code' { dart run tool/codegen.dart }
 Step 'Compile for Windows' { flutter build windows }
 Step 'Build installer' { dart run inno_bundle --no-app --release }
 

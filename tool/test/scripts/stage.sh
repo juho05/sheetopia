@@ -14,6 +14,8 @@
 #   file is also copied to <run>/contents/v<version>/, which the fake GitHub
 #   serves as the repository file at that tag.
 # - pubspec.lock is refreshed so `pub get --enforce-lockfile` passes.
+# - Generated sources (tool/codegen.dart) are created, for the builds outside
+#   act.
 #
 # Prints the staged directory and its version.
 set -euo pipefail
@@ -95,6 +97,9 @@ fi
 log "refreshing pubspec.lock"
 (cd "$DEST" && flutter pub get >"$RUN/logs/stage-$NAME-pub.log" 2>&1) ||
   die "flutter pub get failed in the staged tree, see $RUN/logs/stage-$NAME-pub.log"
+log "generating code"
+(cd "$DEST" && dart run tool/codegen.dart >"$RUN/logs/stage-$NAME-codegen.log" 2>&1) ||
+  die "code generation failed in the staged tree, see $RUN/logs/stage-$NAME-codegen.log"
 
 echo "$VERSION" >"$DEST/.e2e_version"
 rm -rf "$RUN/contents/v$VERSION"

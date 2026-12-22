@@ -22,3 +22,8 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: flutter pub get
+
+    - name: Generate code
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: dart run tool/codegen.dart

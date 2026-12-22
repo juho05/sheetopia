@@ -45,5 +45,10 @@ app.*.map.json
 /android/app/release
 
 /assets/test.pdf
+
+# Generated sources, see tool/codegen.dart
+*.g.dart
+/lib/data/services/database/database.steps.dart
+/test/drift/database/generated/
 # Widget Preview related
 .widget_preview/

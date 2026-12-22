@@ -164,6 +164,21 @@ Visit [sheetopia-sync](https://github.com/juho05/sheetopia-sync#setup) to instal
   <em>view practice statistics</em>
 </p>
 
+## Development
+
+1. Install [Flutter](https://docs.flutter.dev/install) and its dependencies. Use the minor version of
+   `FLUTTER_VERSION` in the [release workflow](.github/workflows/release.yml#L19C1-L19C28).
+2. Fetch dependencies, generate sources and run:
+
+   ```sh
+   flutter pub get
+   dart run tool/codegen.dart
+   flutter run
+   ```
+
+Rerun `dart run tool/codegen.dart` whenever annotated classes, database tables or
+`drift_schemas/` change. After raising the database `schemaVersion`, run `dart run drift_dev make-migrations` first.
+
 ## License
 
 Copyright (c) 2025-2026 Julian Hofmann (+ [Sheetopia contributors](https://github.com/juho05/sheetopia/contributors))

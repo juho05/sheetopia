@@ -66,6 +66,8 @@ class Stage {
     final version = _version(dir);
     log('flutter pub get (stage)');
     await run('flutter', ['pub', 'get'], workingDirectory: dir, logFile: logFile);
+    log('generating code (stage)');
+    await run('dart', ['run', 'tool/codegen.dart'], workingDirectory: dir, logFile: logFile);
     return Stage._(dir, version);
   }
 
