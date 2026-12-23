@@ -30,7 +30,6 @@ import 'package:sheetopia/ui/setlists/setlist_detail_page.dart';
 import 'package:sheetopia/ui/setlists/setlist_play_page.dart';
 import 'package:sheetopia/ui/settings/appearance_page.dart';
 import 'package:sheetopia/ui/settings/debug_page.dart';
-import 'package:sheetopia/ui/settings/importexport_page.dart';
 import 'package:sheetopia/ui/settings/logs/choose_log_session_page.dart';
 import 'package:sheetopia/ui/settings/logs/log_details_page.dart';
 import 'package:sheetopia/ui/settings/logs/logs_page.dart';
@@ -265,10 +264,6 @@ GoRouter get goRouter {
                     ],
                   ),
                 ],
-              ),
-              GoRoute(
-                path: "importExport",
-                builder: (context, state) => const ImportExportPage(),
               ),
             ],
           ),

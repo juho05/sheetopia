@@ -9,7 +9,6 @@
 import 'package:flutter_system_integration/flutter_system_integration.dart';
 import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
-import 'package:sheetopia/data/repositories/importexport/importexport_repository.dart';
 import 'package:sheetopia/data/repositories/keyvalue/key_value_repository.dart';
 import 'package:sheetopia/data/repositories/logger/log_repository.dart';
 import 'package:sheetopia/data/repositories/midi/midi_repository.dart';
@@ -18,12 +17,10 @@ import 'package:sheetopia/data/repositories/scores/score_processing_repository.d
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/setlists/setlists_repository.dart';
 import 'package:sheetopia/data/repositories/settings/settings_repository.dart';
-import 'package:sheetopia/data/repositories/sync/sync_repository.dart';
 import 'package:sheetopia/data/repositories/themeManager/theme_manager.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/score_processing/score_processing_service.dart';
-import 'package:sheetopia/data/services/sync/sync_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/system_integration.dart';
 
@@ -77,7 +74,6 @@ Future<List<SingleChildWidget>> createProviders({
     ),
     Provider(create: (context) => ThumbnailService()),
     Provider(create: (context) => const PdfValidationService()),
-    Provider(create: (context) => SyncService()),
     Provider(
       create: (context) => ScoresRepository(
         db: context.read(),
@@ -95,20 +91,6 @@ Future<List<SingleChildWidget>> createProviders({
           PracticeRepository(db: context.read(), scoresRepo: context.read()),
     ),
     Provider(
-      create: (context) => SyncRepository(
-        scoresRepo: context.read(),
-        setlistsRepo: context.read(),
-        practiceRepo: context.read(),
-        keyValue: context.read(),
-        db: context.read(),
-        syncService: context.read(),
-        thumbnailService: context.read(),
-      ),
-      dispose: (context, repo) => repo.dispose(),
-      // sync should start immediately
-      lazy: false,
-    ),
-    Provider(
       create: (context) => ScoreProcessingRepository(
         db: context.read(),
         scoresRepo: context.read(),
@@ -116,16 +98,6 @@ Future<List<SingleChildWidget>> createProviders({
       ),
       dispose: (context, repo) => repo.dispose(),
       lazy: false,
-    ),
-    ChangeNotifierProvider(
-      create: (context) => ImportExportRepository(
-        scoresRepo: context.read(),
-        setlistsRepo: context.read(),
-        practiceRepo: context.read(),
-        syncRepo: context.read(),
-        thumbnailService: context.read(),
-        db: context.read(),
-      ),
     ),
     Provider(
       create: (context) => MidiRepository(keyValue: context.read()),
