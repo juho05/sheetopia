@@ -11,4 +11,14 @@ class SyncArchive {
   final List<String> files;
 
   new({required this.at, required this.files});
+
+  factory SyncArchive.fromJson(Map<String, Object?> json) => SyncArchive(
+    at: DateTime.fromMillisecondsSinceEpoch(json['at'] as int, isUtc: true),
+    files: (json['files'] as List).cast<String>(),
+  );
+
+  Map<String, Object?> toJson() => {
+    'at': at.millisecondsSinceEpoch,
+    'files': files,
+  };
 }

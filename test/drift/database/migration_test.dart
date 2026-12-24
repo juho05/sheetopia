@@ -192,6 +192,34 @@ void main() {
     },
   );
 
+  for (final fromVersion in [null, 22]) {
+    test(
+      "${fromVersion == null ? "a new database" : "migrating from v$fromVersion"} "
+      "creates the only row of the sync state",
+      () async {
+        final db = Database(
+          fromVersion == null
+              ? NativeDatabase.memory()
+              : (await verifier.schemaAt(fromVersion)).newConnection(),
+        );
+        addTearDown(db.close);
+
+        final state = await db.select(db.syncStateTable).getSingle();
+        expect(state.workspace, isNull);
+        expect(state.device, isNull);
+        expect(state.seq, 0);
+        expect(state.published, 0);
+        expect(state.files, isEmpty);
+        expect(state.nextHead, isNull);
+        expect(state.archive, isEmpty);
+        await expectLater(
+          db.into(db.syncStateTable).insert(const SyncStateTableCompanion()),
+          throwsA(anything),
+        );
+      },
+    );
+  }
+
   test('opening a database from a newer app version fails', () async {
     final dir = await Directory.systemTemp.createTemp();
     addTearDown(() => dir.delete(recursive: true));

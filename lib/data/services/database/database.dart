@@ -23,6 +23,7 @@ import 'package:sheetopia/data/services/database/exercises_table.dart';
 import 'package:sheetopia/data/services/database/genres_table.dart';
 import 'package:sheetopia/data/services/database/instruments_table.dart';
 import 'package:sheetopia/data/services/database/key_value_table.dart';
+import 'package:sheetopia/data/services/database/local_blobs.dart';
 import 'package:sheetopia/data/services/database/log_interceptor.dart';
 import 'package:sheetopia/data/services/database/log_level_converter.dart';
 import 'package:sheetopia/data/services/database/log_message.dart';
@@ -31,7 +32,14 @@ import 'package:sheetopia/data/services/database/practice_routines_table.dart';
 import 'package:sheetopia/data/services/database/score_bookmarks_table.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/database/setlists_table.dart';
+import 'package:sheetopia/data/services/database/sync_dirty.dart';
+import 'package:sheetopia/data/services/database/sync_peers.dart';
+import 'package:sheetopia/data/services/database/sync_rows.dart';
+import 'package:sheetopia/data/services/database/sync_state.dart';
 import 'package:sheetopia/data/services/database/tags_table.dart';
+import 'package:sheetopia/data/services/sync/models/next_head.dart';
+import 'package:sheetopia/data/services/sync/models/sync_archive.dart';
+import 'package:sheetopia/data/services/sync/models/sync_file.dart';
 import 'package:uuid/uuid.dart';
 
 import 'database.steps.dart';
@@ -76,13 +84,18 @@ class DatabaseDowngradeException implements Exception {
     DeletedPracticeRoutinesTable,
     DeletedPracticeRecordsTable,
     ScoreBookmarksTable,
+    SyncRowsTable,
+    SyncDirtyTable,
+    SyncPeersTable,
+    SyncStateTable,
+    LocalBlobsTable,
   ],
 )
 class Database extends _$Database {
   Database([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 22;
+  int get schemaVersion => 23;
 
   DatabaseDowngradeException? _downgrade;
 
@@ -100,6 +113,10 @@ class Database extends _$Database {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await m.createAll();
+      await into(syncStateTable).insert(const SyncStateTableCompanion());
+    },
     onUpgrade: (m, from, to) async {
       if (from > to) {
         throw _downgrade = DatabaseDowngradeException(from: from, to: to);
@@ -277,6 +294,17 @@ class Database extends _$Database {
             },
             from21To22: (m, schema) async {
               await m.createTable(schema.scoreBookmarks);
+            },
+            from22To23: (m, schema) async {
+              await m.createTable(schema.syncRows);
+              await m.createIndex(schema.syncRowsFiles);
+              await m.createIndex(schema.syncRowsSeq);
+              await m.createIndex(schema.syncRowsIncomplete);
+              await m.createTable(schema.syncDirty);
+              await m.createTable(schema.syncPeers);
+              await m.createTable(schema.syncState);
+              await customStatement("INSERT INTO _sync_state DEFAULT VALUES");
+              await m.createTable(schema.localBlobs);
             },
           ),
         ),

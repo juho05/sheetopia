@@ -11,4 +11,9 @@ class SyncFile {
   final bool full;
 
   new({required this.name, required this.full});
+
+  factory SyncFile.fromJson(Map<String, Object?> json) =>
+      SyncFile(name: json['name'] as String, full: json['full'] as bool);
+
+  Map<String, Object?> toJson() => {'name': name, 'full': full};
 }
