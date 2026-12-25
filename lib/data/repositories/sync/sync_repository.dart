@@ -22,17 +22,25 @@ import 'package:sheetopia/data/services/sync/models/sync_row.dart';
 import 'package:sheetopia/data/services/sync/sync_exception.dart';
 import 'package:sheetopia/data/services/sync/sync_provider.dart';
 
-class SyncRepository {
-  static const _refreshHeadAfter = Duration(days: 7);
-
+class SyncLimits {
   /// Limit for the rows in one file before compression.
-  static const _maxFileBytes = 8 * 1000 * 1000;
+  final int maxFileBytes;
 
   /// Change files after the last full copy before a new one is written.
-  static const _maxChangeFiles = 200;
+  final int maxChangeFiles;
 
   /// Earlier change files that stay listed next to a new full copy.
-  static const _keepChangeFiles = 100;
+  final int keepChangeFiles;
+
+  const new({
+    this.maxFileBytes = 8 * 1000 * 1000,
+    this.maxChangeFiles = 200,
+    this.keepChangeFiles = 100,
+  });
+}
+
+class SyncRepository {
+  static const _refreshHeadAfter = Duration(days: 7);
 
   static const _archiveAfter = Duration(days: 30);
 
@@ -50,6 +58,7 @@ class SyncRepository {
   final SyncRegistry _registry;
   final StoredRows _storedRows;
   final DateTime Function() _now;
+  final SyncLimits _limits;
 
   /// Loaded at the start of every pass.
   late String _deviceId;
@@ -60,6 +69,7 @@ class SyncRepository {
     required this._registry,
     required this._storedRows,
     this._now = DateTime.now,
+    this._limits = const SyncLimits(),
   });
 
   /// Runs one pass. Does nothing but capture when signed out.
@@ -396,7 +406,7 @@ class SyncRepository {
 
         final changeFilesSinceFull =
             listed.length - 1 - listed.lastIndexWhere((f) => f.full);
-        if (!hasPublished || changeFilesSinceFull > _maxChangeFiles) {
+        if (!hasPublished || changeFilesSinceFull > _limits.maxChangeFiles) {
           final now = _now();
           archive = _archiveFullCopy(state, now);
           fullAt = now.millisecondsSinceEpoch;
@@ -404,7 +414,9 @@ class SyncRepository {
 
           final oldChanges = state.files.where((f) => !f.full).toList();
           listed = [
-            ...oldChanges.skip(max(0, oldChanges.length - _keepChangeFiles)),
+            ...oldChanges.skip(
+              max(0, oldChanges.length - _limits.keepChangeFiles),
+            ),
             ...newChanges,
             for (final file in fullCopy) SyncFile(name: file.name, full: true),
           ];
@@ -442,7 +454,7 @@ class SyncRepository {
   }
 
   /// Splits the stored rows with a seq above [after], or all of them, into
-  /// files of at most [_maxFileBytes]. A single larger row gets its own file.
+  /// files of at most [SyncLimits.maxFileBytes]. A single larger row gets its own file.
   /// No rows -> one empty file.
   Future<List<SyncFilePublish>> _collectFiles({int? after}) async {
     // The seq > 0 is needed for SQLite to use the partial index. It has to come
@@ -480,7 +492,7 @@ class SyncRepository {
       final rowBytes =
           row.read<int>("state_bytes") + table.length + 2 * key.length + 8;
 
-      if (fileRows.isNotEmpty && fileBytes + rowBytes > _maxFileBytes) {
+      if (fileRows.isNotEmpty && fileBytes + rowBytes > _limits.maxFileBytes) {
         closeFile();
       }
       fileRows.add(

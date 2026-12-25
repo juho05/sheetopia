@@ -13,6 +13,7 @@ import 'package:sheetopia/data/repositories/sync/sync_repository.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/sync/models/stored_row.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
+import 'package:sheetopia/data/services/sync/sync_exception.dart';
 
 import 'memory_sync_provider.dart';
 import 'sync_test_database.dart';
@@ -197,6 +198,130 @@ void main() {
     await a.sync();
     expect((await a.state()).device, isNot("a"));
     expect(await a.titles(), ["one"]);
+  });
+
+  group("the own folder", () {
+    late _Device a;
+    late _Device b;
+
+    setUp(() async {
+      a = await device("a");
+      b = await device("b");
+      await a.run("INSERT INTO t_scores(id, title) VALUES ('1', 'one')");
+      await a.sync();
+    });
+
+    Future<void> editTitle(String title) async {
+      wait(const Duration(minutes: 1));
+      await a.run("UPDATE t_scores SET title = '$title'");
+    }
+
+    test("a head whose answer was lost counts as published", () async {
+      await editTitle("two");
+      provider.loseNextAnswer = true;
+      await expectLater(a.sync(), throwsA(isA<TemporaryException>()));
+      expect((await a.state()).nextHead, isNotNull);
+
+      provider.takeRequests();
+      await a.sync();
+      expect(provider.takeRequests(), isNot(contains("publish")));
+      final state = await a.state();
+      expect((state.device, state.published), ("a", 2));
+      expect(state.nextHead, isNull);
+    });
+
+    test("a failed publish is repeated", () async {
+      await editTitle("two");
+      provider.failNextPublish = true;
+      await expectLater(a.sync(), throwsA(isA<TemporaryException>()));
+      await a.sync();
+      await b.sync();
+      expect(await b.titles(), ["two"]);
+      expect((await a.state()).device, "a");
+    });
+
+    test("a refresh of the head that did not arrive is repeated", () async {
+      wait(const Duration(days: 8));
+      provider.failNextPublish = true;
+      await expectLater(a.sync(), throwsA(isA<TemporaryException>()));
+      provider.takeRequests();
+      await a.sync();
+      expect(provider.takeRequests(), contains("publish"));
+    });
+
+    test("a damaged head leads to a new device ID", () async {
+      provider.damageHead("a");
+      final folder = {...provider.files["a"]!};
+      await a.sync();
+      expect((await a.state()).device, isNot("a"));
+      expect(provider.files["a"], folder, reason: "may hold unread edits");
+      await b.sync();
+      expect(await b.titles(), ["one"]);
+    });
+
+    test("a lost file is replaced by a full copy at launch", () async {
+      provider.files["a"]!.clear();
+      await b.sync();
+      expect(await b.titles(), isEmpty);
+      await a.sync(launch: true);
+      await b.sync();
+      expect(await b.titles(), ["one"]);
+    });
+
+    test(
+      "a lost change file does not block a device that was behind",
+      () async {
+        await b.sync();
+        await editTitle("two");
+        await a.sync();
+        await editTitle("three");
+        await a.sync();
+        final files = (await a.state()).files;
+        provider.files["a"]!.remove(files[files.length - 2].name);
+        await b.sync();
+        expect(await b.titles(), ["one"]);
+
+        await a.sync(launch: true);
+        expect((await a.state()).files.map((f) => f.full), [true]);
+        await b.sync();
+        expect(await b.titles(), ["three"]);
+      },
+    );
+
+    test("files left over from a kill are deleted at launch", () async {
+      provider.files["a"]!["left over"] = [];
+      await a.sync(launch: true);
+      expect(provider.files["a"]!.keys, [
+        for (final file in (await a.state()).files) file.name,
+      ]);
+    });
+  });
+
+  test("a missing workspace deletes nothing", () async {
+    final a = await device("a");
+    await a.run("INSERT INTO t_scores(id, title) VALUES ('1', 'one')");
+    provider.files["x"] = {
+      "full copy": [_score("2", title: "two")],
+    };
+    provider.putDevice("x", ["full copy"]);
+    await a.sync();
+    provider.workspace = null;
+    await provider.deleteHead("a");
+    await provider.deleteHead("x");
+    await expectLater(a.sync(), throwsA(isA<WorkspaceMissingException>()));
+    expect(await a.titles(), ["one", "two"]);
+    expect((await a.state()).device, "a");
+
+    // set up again
+    provider.workspace = "other";
+    await a.sync();
+    final state = await a.state();
+    expect(state.workspace, "other");
+    expect(state.device, isNot("a"));
+    expect(await a.query("SELECT * FROM _sync_peers"), isEmpty);
+    final b = await device("b");
+    await b.sync();
+    expect(await b.titles(), ["one", "two"]);
   });
 
   group("reading a device", () {

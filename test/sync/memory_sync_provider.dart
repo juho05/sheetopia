@@ -13,6 +13,7 @@ import 'package:sheetopia/data/services/sync/models/head_result.dart';
 import 'package:sheetopia/data/services/sync/models/sync_file.dart';
 import 'package:sheetopia/data/services/sync/models/sync_file_content.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
+import 'package:sheetopia/data/services/sync/sync_exception.dart';
 import 'package:sheetopia/data/services/sync/sync_provider.dart';
 
 /// A backend in memory without files (blobs).
@@ -27,6 +28,10 @@ class MemorySyncProvider extends SyncProvider {
   /// device -> name -> rows, null if damaged
   final Map<String, Map<String, List<SyncRow>?>> files = {};
 
+  /// The next publish fails, before anything or after everything is written.
+  bool failNextPublish = false;
+  bool loseNextAnswer = false;
+
   /// Every request since the last [takeRequests].
   final List<String> _requests = [];
 
@@ -36,6 +41,12 @@ class MemorySyncProvider extends SyncProvider {
     final requests = [..._requests];
     _requests.clear();
     return requests;
+  }
+
+  void putFile(String device, SyncFilePublish file) {
+    (files[device] ??= {})[file.name] = [
+      for (final row in file.rows) SyncRow.fromLine(row.toJson()),
+    ];
   }
 
   String putHead(DeviceHead head) {
@@ -100,12 +111,19 @@ class MemorySyncProvider extends SyncProvider {
   @override
   Future<String?> publish(DeviceHead head, List<SyncFilePublish> files) async {
     _requests.add("publish");
-    for (final file in files) {
-      (this.files[head.device] ??= {})[file.name] = [
-        for (final row in file.rows) SyncRow.fromLine(row.toJson()),
-      ];
+    if (failNextPublish) {
+      failNextPublish = false;
+      throw const TemporaryException();
     }
-    return putHead(head);
+    for (final file in files) {
+      putFile(head.device, file);
+    }
+    final etag = putHead(head);
+    if (loseNextAnswer) {
+      loseNextAnswer = false;
+      throw const TemporaryException();
+    }
+    return etag;
   }
 
   @override
@@ -115,7 +133,7 @@ class MemorySyncProvider extends SyncProvider {
 
   @override
   Future<void> deleteFiles(String device, Iterable<String> names) async =>
-      names.forEach(files[device]!.remove);
+      names.forEach(files.putIfAbsent(device, () => {}).remove);
 
   @override
   Future<void> deleteHead(String device) async {

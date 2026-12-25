@@ -700,69 +700,6 @@ void main() {
         await merge(rows);
       }
 
-      Future<void> check(String reason) async {
-        final stored = <String, Map<String, StoredRow>>{};
-        final incomplete = <(String, String)>{};
-        for (final row in await db.select(db.syncRowsTable).get()) {
-          if (row.incomplete) incomplete.add((row.tbl, row.pk));
-          final state = StoredRow.fromJson(
-            jsonDecode(row.state) as Map<String, Object?>,
-          );
-          if (state.exists) (stored[row.tbl] ??= {})[row.pk] = state;
-        }
-        final categories = {...?stored["t_categories"]?.keys};
-        final exercises = {...?stored["t_exercises"]?.keys};
-        final expectedIncomplete = <(String, String)>{};
-        final scores = <String, List<Object?>>{};
-        for (final MapEntry(:key, value: row)
-            in (stored["t_scores"] ?? const {}).entries) {
-          final category = row.cells["category"]?.value;
-          final owner = row.cells["owner"]?.value;
-          final hasCategory = category == null || categories.contains(category);
-          final hasOwner = owner == null || exercises.contains(owner);
-          if (!hasCategory || !hasOwner) {
-            expectedIncomplete.add(("t_scores", key));
-          }
-          if (hasOwner) {
-            scores[key] = [
-              key,
-              row.cells["title"]?.value,
-              hasCategory ? category : null,
-              owner,
-            ];
-          }
-        }
-        final bookmarks = <List<Object?>>[];
-        for (final MapEntry(:key, value: row)
-            in (stored["t_bookmarks"] ?? const {}).entries) {
-          final [score, page] = jsonDecode(key) as List;
-          if (scores.containsKey(score)) {
-            bookmarks.add([score, page, row.cells["label"]?.value]);
-          } else {
-            expectedIncomplete.add(("t_bookmarks", key));
-          }
-        }
-
-        Future<void> expectRows(
-          String sql,
-          Iterable<List<Object?>> rows,
-        ) async =>
-            expect(await query(sql), unorderedEquals(rows), reason: reason);
-        await expectRows("SELECT * FROM t_categories", [
-          for (final id in categories) [id],
-        ]);
-        await expectRows("SELECT * FROM t_exercises", [
-          for (final id in exercises) [id],
-        ]);
-        await expectRows(
-          "SELECT id, title, category, owner FROM t_scores",
-          scores.values,
-        );
-        await expectRows("SELECT * FROM t_bookmarks", bookmarks);
-        expect(incomplete, expectedIncomplete, reason: reason);
-        expect(await query("PRAGMA foreign_key_check"), isEmpty);
-      }
-
       for (var step = 0; step < 1500; step++) {
         time += 10;
         now = time;
@@ -774,7 +711,7 @@ void main() {
         } else {
           await mergeRandom();
         }
-        await check("step $step");
+        await expectAppShowsStoredRows(db, testRegistry, reason: "step $step");
       }
     });
   });
