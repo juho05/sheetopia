@@ -12,15 +12,15 @@ import 'package:sheetopia/data/services/sync/models/sync_file.dart';
 class DeviceHead {
   final int format;
   final String device;
-  final String name;
-  final DateTime writtenAt;
+  final String deviceName;
+  final int writtenAt;
   final List<SyncFile> files;
   final List<SyncArchive> archive;
 
   new({
     required this.format,
     required this.device,
-    required this.name,
+    required this.deviceName,
     required this.writtenAt,
     required this.files,
     required this.archive,

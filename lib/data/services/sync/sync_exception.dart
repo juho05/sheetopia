@@ -47,3 +47,9 @@ final class TooLargeException extends SyncException {
 final class UpdateRequiredException extends SyncException {
   const new([super.message]);
 }
+
+/// The workspace is gone from the backend. This never means that its rows were
+/// deleted.
+final class WorkspaceMissingException extends SyncException {
+  const new([super.message]);
+}

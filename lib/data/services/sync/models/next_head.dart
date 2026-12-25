@@ -38,13 +38,13 @@ class NextHead {
         SyncArchive.fromJson(copy as Map<String, Object?>),
     ],
     seq: json['seq'] as int,
-    fullAt: json['full_at'] as int,
+    fullAt: json['fullAt'] as int,
   );
 
   Map<String, Object?> toJson() => {
     'files': files,
     'archive': archive,
     'seq': seq,
-    'full_at': fullAt,
+    'fullAt': fullAt,
   };
 }
