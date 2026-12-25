@@ -9,6 +9,8 @@
 import 'dart:math';
 
 import 'package:drift/drift.dart';
+import 'package:sheetopia/data/repositories/sync/stored_rows.dart';
+import 'package:sheetopia/data/repositories/sync/sync_registry.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/sync/models/device_head.dart';
 import 'package:sheetopia/data/services/sync/models/head_result.dart';
@@ -45,11 +47,28 @@ class SyncRepository {
 
   final SyncProvider _provider;
   final Database _db;
+  final SyncRegistry _registry;
+  final StoredRows _storedRows;
+  final DateTime Function() _now;
 
-  String _deviceId;
+  /// Loaded at the start of every pass.
+  late String _deviceId;
 
-  Future<void> _sync({bool launch = false}) async {
-    await _capture();
+  new({
+    required this._provider,
+    required this._db,
+    required this._registry,
+    required this._storedRows,
+    this._now = DateTime.now,
+  });
+
+  /// Runs one pass. Does nothing but capture when signed out.
+  Future<void> sync({bool launch = false}) async {
+    await _storedRows.capture();
+
+    final device = (await _db.managers.syncStateTable.getSingle()).device;
+    if (device == null) return;
+    _deviceId = device;
 
     final heads = await _provider.listHeads();
     if (!launch && !(await _hasChanges(heads))) return;
@@ -57,7 +76,12 @@ class SyncRepository {
     await _checkOwnHead();
     if (launch) await _checkOwnFiles();
 
-    await _mergeRemote(await _getChangedPeers(heads));
+    final complete = await _mergeRemote(await _getChangedPeers(heads));
+    if (complete) {
+      await _updateState(
+        const SyncStateTableCompanion(joiningSince: Value(null)),
+      );
+    }
 
     await _publish();
   }
@@ -77,7 +101,7 @@ class SyncRepository {
 
   bool _isHeadOld(SyncStateTableData state) {
     if (state.headAt == null) return true;
-    final headAge = DateTime.now().millisecondsSinceEpoch - state.headAt!;
+    final headAge = _now().millisecondsSinceEpoch - state.headAt!;
     return headAge < 0 || headAge >= _refreshHeadAfter.inMilliseconds;
   }
 
@@ -94,16 +118,109 @@ class SyncRepository {
     };
   }
 
-  Future<void> _capture() async {
-    await _db.transaction(() async {
-      final rows = await _db.managers.syncDirtyTable
-          .orderBy((f) => f.n.asc())
-          .get();
-      // TODO needs registry
-    });
+  /// Returns whether everything the [changedPeers] have published is merged.
+  Future<bool> _mergeRemote(Set<String> changedPeers) async {
+    if (changedPeers.isEmpty) return true;
+
+    final heads = await _provider.readHeads(changedPeers);
+    var complete = true;
+    for (final device in changedPeers) {
+      complete &= await _mergePeer(device, heads[device]!);
+    }
+    return complete;
   }
 
-  Future<void> _mergeRemote(Set<String> changedPeers) async {}
+  /// Returns false if something is not there yet. The next pass tries again.
+  Future<bool> _mergePeer(String device, HeadResult result) async {
+    switch (result) {
+      case HeadMissing():
+        return false;
+      case HeadDamaged(:final etag):
+        await _storePeerHead(device, etag);
+        return false;
+      case HeadRead(:final head, :final etag):
+        final lastFile = await _storePeerHead(
+          device,
+          etag,
+          name: head.deviceName,
+        );
+        if (!head.files.any((f) => f.full)) return false;
+
+        final files = _unreadFiles(head.files, lastFile);
+        final contents = _provider.readFiles(
+          device,
+          files.map((f) => f.name).toList(),
+        );
+        var read = 0;
+        await for (final (:name, :content) in contents) {
+          if (content == null) return false;
+          await _storedRows.merge(content.rows);
+
+          // The parts of a full copy count as one file.
+          read++;
+          final next = files.elementAtOrNull(read);
+          if (next == null || !next.full) {
+            await _updatePeer(
+              device,
+              SyncPeersTableCompanion(lastFile: Value(name)),
+            );
+          }
+        }
+
+        await _updatePeer(
+          device,
+          const SyncPeersTableCompanion(done: Value(true)),
+        );
+        return true;
+    }
+  }
+
+  /// [etag] has to be the one returned with the content of the head. The listing
+  /// can be ahead of it.
+  /// Returns the last file merged from [device].
+  Future<String?> _storePeerHead(
+    String device,
+    String etag, {
+    String? name,
+  }) async {
+    final peer = await _db.managers.syncPeersTable
+        .filter((f) => f.device.equals(device))
+        .getSingleOrNull();
+    await _db
+        .into(_db.syncPeersTable)
+        .insertOnConflictUpdate(
+          SyncPeersTableCompanion.insert(
+            device: device,
+            etag: etag,
+            done: false,
+            seenAt: peer != null && peer.etag == etag
+                ? peer.seenAt
+                : _now().millisecondsSinceEpoch,
+            name: Value.absentIfNull(name),
+          ),
+        );
+    return peer?.lastFile;
+  }
+
+  Future<void> _updatePeer(String device, SyncPeersTableCompanion values) =>
+      (_db.update(
+        _db.syncPeersTable,
+      )..where((t) => t.device.equals(device))).write(values);
+
+  /// The change files after [lastFile] or the last full copy and the change
+  /// files after it if [lastFile] is not listed.
+  static List<SyncFile> _unreadFiles(List<SyncFile> files, String? lastFile) {
+    final last = files.indexWhere((f) => f.name == lastFile);
+    if (last != -1) {
+      return files.skip(last + 1).where((f) => !f.full).toList();
+    }
+
+    var start = files.lastIndexWhere((f) => f.full);
+    while (start > 0 && files[start - 1].full) {
+      start--;
+    }
+    return files.sublist(start);
+  }
 
   /// Checks that the own head is the one this database wrote.
   /// Can change [_deviceId].
@@ -157,7 +274,7 @@ class SyncRepository {
   Future<void> _switchWorkspace(String workspace) async {
     final device = _db.newId();
     await _db.transaction(() async {
-      await _capture();
+      await _storedRows.capture();
 
       // TODO also empty the app table once it exists, before _sync_dirty
       const uploadList = "blob_registry";
@@ -182,7 +299,7 @@ class SyncRepository {
         _nothingPublishedState.copyWith(
           workspace: Value(workspace),
           device: Value(device),
-          joiningSince: Value(DateTime.now().millisecondsSinceEpoch),
+          joiningSince: Value(_now().millisecondsSinceEpoch),
         ),
       );
     });
@@ -198,7 +315,7 @@ class SyncRepository {
       archive: Value(head.archive),
       nextHead: const Value(null),
       headEtag: Value(etag),
-      headAt: Value(DateTime.now().millisecondsSinceEpoch),
+      headAt: Value(_now().millisecondsSinceEpoch),
     ),
   );
 
@@ -233,7 +350,7 @@ class SyncRepository {
       format: SyncProvider.format,
       device: _deviceId,
       deviceName: "TODO",
-      writtenAt: DateTime.now().millisecondsSinceEpoch,
+      writtenAt: _now().millisecondsSinceEpoch,
       files: plan.head.files,
       archive: plan.head.archive,
     );
@@ -257,7 +374,7 @@ class SyncRepository {
 
   Future<({NextHead head, List<SyncFilePublish> files})?> _planPublish() =>
       _db.transaction(() async {
-        await _capture();
+        await _storedRows.capture();
 
         final state = await _db.managers.syncStateTable.getSingle();
         final hasPublished = state.files.isNotEmpty;
@@ -280,7 +397,7 @@ class SyncRepository {
         final changeFilesSinceFull =
             listed.length - 1 - listed.lastIndexWhere((f) => f.full);
         if (!hasPublished || changeFilesSinceFull > _maxChangeFiles) {
-          final now = DateTime.now();
+          final now = _now();
           archive = _archiveFullCopy(state, now);
           fullAt = now.millisecondsSinceEpoch;
           fullCopy = await _collectFiles();
@@ -330,14 +447,17 @@ class SyncRepository {
   Future<List<SyncFilePublish>> _collectFiles({int? after}) async {
     // The seq > 0 is needed for SQLite to use the partial index. It has to come
     // second because SQLite starts the index range at the first condition.
-    // +tbl is a hack to make it use the index. Can be dropped when parent-first
-    // ordering is included.
     final where = after == null ? "" : "WHERE seq > ? AND seq > 0";
-    // TODO needs registry: order parents first, unknown tables last
+    // Parents first, otherwise a reader has to hide the children until then.
+    final tables = _registry.tables;
+    final order = [
+      for (final (i, table) in tables.indexed) "WHEN '${table.name}' THEN $i",
+      "ELSE ${tables.length}",
+    ].join(" ");
     final rows = await _db
         .customSelect(
           "SELECT tbl, pk, state, octet_length(state) AS state_bytes "
-          "FROM _sync_rows $where ORDER BY +tbl, pk",
+          "FROM _sync_rows $where ORDER BY CASE tbl $order END, tbl, pk",
           variables: [if (after != null) Variable.withInt(after)],
           readsFrom: {_db.syncRowsTable},
         )

@@ -45,6 +45,37 @@ class StoredRow {
   /// The row after a delete at [at] or just after [newest] if that is later.
   StoredRow delete(int at) => StoredRow(dead: max(at, newest + 1));
 
+  /// The row after it was created or added again at [at], or just after [newest]
+  /// if that is later. [values] has to contain every known column.
+  StoredRow add(Map<String, Object?> values, int at) {
+    final time = max(at, newest + 1);
+    return StoredRow(
+      live: time,
+      dead: dead,
+      cells: {
+        ...cells,
+        for (final MapEntry(key: column, :value) in values.entries)
+          column: (value: value, time: time),
+      },
+    );
+  }
+
+  /// The existing row after [values] were changed at [at], or just after the
+  /// value they replace if that is later. The first value of a column counts as
+  /// replacing one as old as [live], otherwise an earlier delete would drop it.
+  StoredRow edit(Map<String, Object?> values, int at) => StoredRow(
+    live: live,
+    dead: dead,
+    cells: {
+      ...cells,
+      for (final MapEntry(key: column, :value) in values.entries)
+        column: (
+          value: value,
+          time: max(at, (cells[column]?.time ?? live!) + 1),
+        ),
+    },
+  );
+
   static StoredRow merge(StoredRow a, StoredRow b) {
     final live = max(a.live ?? 0, b.live ?? 0);
     final dead = max(a.dead ?? 0, b.dead ?? 0);

@@ -1,0 +1,330 @@
+/*
+ * Copyright 2025-2026 Julian Hofmann (+ Sheetopia contributors).
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sheetopia/data/repositories/sync/stored_rows.dart';
+import 'package:sheetopia/data/repositories/sync/sync_repository.dart';
+import 'package:sheetopia/data/services/database/database.dart';
+import 'package:sheetopia/data/services/sync/models/stored_row.dart';
+import 'package:sheetopia/data/services/sync/models/sync_row.dart';
+
+import 'memory_sync_provider.dart';
+import 'sync_test_database.dart';
+
+class _Device {
+  final Database db;
+  final SyncRepository repository;
+
+  new(this.db, this.repository);
+
+  Future<void> run(String sql) => db.customStatement(sql);
+
+  Future<void> sync({bool launch = false}) => repository.sync(launch: launch);
+
+  Future<List<List<Object?>>> query(String sql) async => [
+    for (final row in await db.customSelect(sql).get())
+      row.data.values.toList(),
+  ];
+
+  Future<List<Object?>> titles() async => [
+    for (final [title] in await query("SELECT title FROM t_scores ORDER BY id"))
+      title,
+  ];
+
+  Future<SyncStateTableData> state() =>
+      db.select(db.syncStateTable).getSingle();
+
+  Future<SyncPeersTableData> peer(String device) => db.managers.syncPeersTable
+      .filter((f) => f.device.equals(device))
+      .getSingle();
+}
+
+SyncRow _score(String id, {String? title, int time = 1}) => SyncRow(
+  table: "t_scores",
+  key: id,
+  state: StoredRow(live: 1, cells: {"title": (value: title, time: time)}),
+);
+
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+
+  late MemorySyncProvider provider;
+  late DateTime now;
+
+  setUp(() {
+    provider = MemorySyncProvider();
+    now = DateTime.utc(2026);
+  });
+
+  void wait(Duration duration) => now = now.add(duration);
+
+  /// [id] is null if signed out.
+  Future<_Device> device(String? id) async {
+    final db = await openSyncTestDatabase(() => now.millisecondsSinceEpoch);
+    addTearDown(db.close);
+    if (id != null) {
+      await db
+          .update(db.syncStateTable)
+          .write(
+            SyncStateTableCompanion(
+              workspace: const Value("workspace"),
+              device: Value(id),
+              joiningSince: Value(now.millisecondsSinceEpoch),
+            ),
+          );
+    }
+    return _Device(
+      db,
+      SyncRepository(
+        provider: provider,
+        db: db,
+        registry: testRegistry,
+        storedRows: StoredRows(db, testRegistry),
+        now: () => now,
+      ),
+    );
+  }
+
+  test("two devices end up with the edits of both", () async {
+    final a = await device("a");
+    final b = await device("b");
+    await a.run("INSERT INTO t_scores(id, title) VALUES ('1', 'one')");
+    await b.run("INSERT INTO t_scores(id, title) VALUES ('2', 'two')");
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    expect(await a.titles(), ["one", "two"]);
+    expect(await b.titles(), ["one", "two"]);
+
+    wait(const Duration(minutes: 1));
+    await a.run("UPDATE t_scores SET title = 'uno' WHERE id = '1'");
+    await a.run("DELETE FROM t_scores WHERE id = '2'");
+    await b.run("UPDATE t_scores SET pinned = 1 WHERE id = '1'");
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    for (final d in [a, b]) {
+      expect(await d.query("SELECT id, title, pinned FROM t_scores"), [
+        ["1", "uno", 1],
+      ]);
+    }
+  });
+
+  test("merged rows are not published again and an idle pass is one "
+      "request", () async {
+    final a = await device("a");
+    final b = await device("b");
+    await a.run("INSERT INTO t_scores(id) VALUES ('1')");
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    for (final d in [a, b]) {
+      await d.sync();
+      provider.takeRequests();
+      await d.sync();
+      expect(provider.takeRequests(), ["list"]);
+    }
+  });
+
+  test("files list parents first and unknown tables last", () async {
+    provider.files["x"] = {
+      "full copy": [
+        SyncRow(
+          table: "a_new_table",
+          key: "n",
+          state: const StoredRow(live: 1),
+        ),
+      ],
+    };
+    provider.putDevice("x", ["full copy"]);
+    final a = await device("a");
+
+    Future<void> edit(String id) async {
+      await a.run("INSERT INTO t_exercises VALUES ('$id')");
+      await a.run("INSERT INTO t_scores(id, owner) VALUES ('$id', '$id')");
+      await a.run("INSERT INTO t_bookmarks(score, page) VALUES ('$id', 1)");
+      await a.sync();
+    }
+
+    List<String> tables(int file) => [
+      for (final row in provider.files["a"]!.values.elementAt(file)!) row.table,
+    ];
+
+    await edit("1");
+    expect(tables(0), [
+      "t_exercises",
+      "t_scores",
+      "t_bookmarks",
+      "a_new_table",
+    ]);
+    await edit("2");
+    expect(tables(1), ["t_exercises", "t_scores", "t_bookmarks"]);
+  });
+
+  test("a signed out device only captures", () async {
+    final a = await device(null);
+    await a.run("INSERT INTO t_scores(id) VALUES ('1')");
+    await a.sync();
+    expect((await a.state()).seq, 1);
+    expect(provider.takeRequests(), isEmpty);
+  });
+
+  test("the head is refreshed after a week", () async {
+    final a = await device("a");
+    await a.sync();
+    wait(const Duration(days: 6, hours: 23));
+    provider.takeRequests();
+    await a.sync();
+    expect(provider.takeRequests(), ["list"]);
+    wait(const Duration(hours: 1));
+    await a.sync();
+    expect(provider.takeRequests(), contains("publish"));
+  });
+
+  test("an own head somebody else wrote is read like another device", () async {
+    final a = await device("a");
+    await a.sync();
+    provider.files["a"] = {
+      "full copy": [_score("1", title: "one")],
+    };
+    provider.putDevice("a", ["full copy"]);
+    await a.sync();
+    expect((await a.state()).device, isNot("a"));
+    expect(await a.titles(), ["one"]);
+  });
+
+  group("reading a device", () {
+    late _Device a;
+
+    setUp(() async {
+      a = await device("a");
+      provider.files["x"] = {
+        "full 1": [_score("1", title: "part 1")],
+        "full 2": [_score("2", title: "part 2")],
+        "change 1": [_score("1", title: "change 1", time: 2)],
+        "change 2": [_score("1", title: "change 2", time: 3)],
+      };
+    });
+
+    /// The files requested by a pass.
+    Future<List<String>> filesOfPass() async {
+      provider.takeRequests();
+      await a.sync();
+      return [
+        for (final request in provider.takeRequests())
+          if (request.startsWith("file ")) request.substring(5),
+      ];
+    }
+
+    test("starts at the last full copy, then reads what is new", () async {
+      provider.files["x"]!["old"] = [_score("3")];
+      provider.putDevice("x", ["old", "full 1", "full 2", "change 1"]);
+      expect(await filesOfPass(), ["full 1", "full 2", "change 1"]);
+      expect(await a.titles(), ["change 1", "part 2"]);
+      final peer = await a.peer("x");
+      expect((peer.lastFile, peer.done), ("change 1", true));
+      expect(peer.name, "name of x");
+      expect((await a.state()).joiningSince, isNull);
+
+      expect(await filesOfPass(), isEmpty);
+
+      // a full copy is no news for a device that is up to date
+      provider.files["x"]!["full 3"] = [_score("3")];
+      provider.putDevice("x", ["change 1", "change 2", "full 3"]);
+      expect(await filesOfPass(), ["change 2"]);
+      expect(await a.titles(), ["change 2", "part 2"]);
+    });
+
+    test("starts over if the last file is no longer listed", () async {
+      provider.putDevice("x", ["full 1"]);
+      await a.sync();
+      provider.putDevice("x", ["full 2", "change 2"]);
+      expect(await filesOfPass(), ["full 2", "change 2"]);
+    });
+
+    test("stops at a missing file and goes on there", () async {
+      final change = provider.files["x"]!.remove("change 1");
+      provider.putDevice("x", ["full 1", "change 1", "change 2"]);
+      provider.files["y"] = {
+        "full y": [_score("9", title: "y")],
+      };
+      provider.putDevice("y", ["full y"]);
+
+      await a.sync();
+      expect(await a.titles(), ["part 1", "y"], reason: "y is not held up");
+      final peer = await a.peer("x");
+      expect((peer.lastFile, peer.done), ("full 1", false));
+      expect((await a.state()).joiningSince, isNotNull);
+
+      provider.files["x"]!["change 1"] = change;
+      expect(await filesOfPass(), ["change 1", "change 2"]);
+      expect((await a.peer("x")).done, isTrue);
+      expect((await a.state()).joiningSince, isNull);
+    });
+
+    test("a full copy counts as read after its last part", () async {
+      final part = provider.files["x"]!.remove("full 2");
+      provider.putDevice("x", ["full 1", "full 2"]);
+      await a.sync();
+      expect((await a.peer("x")).lastFile, isNull);
+
+      provider.files["x"]!["full 2"] = part;
+      expect(await filesOfPass(), ["full 1", "full 2"]);
+      expect((await a.peer("x")).lastFile, "full 2");
+    });
+
+    test("reads a head again that was served late", () async {
+      provider.putDevice("x", ["full 1"]);
+      final old = provider.heads["x"]!;
+      provider.putDevice("x", ["full 1", "change 1"]);
+      final current = provider.heads["x"]!;
+
+      provider.heads["x"] = old;
+      await a.sync();
+      expect(await a.titles(), ["part 1"]);
+
+      provider.heads["x"] = current;
+      await a.sync();
+      expect(await a.titles(), ["change 1"]);
+    });
+
+    test("notes when a head was first seen, also a damaged one", () async {
+      provider.putDevice("x", ["full 1"]);
+      await a.sync();
+      wait(const Duration(days: 1));
+      final damagedAt = now.millisecondsSinceEpoch;
+      provider.damageHead("x");
+      await a.sync();
+      wait(const Duration(days: 1));
+      await a.sync();
+
+      var peer = await a.peer("x");
+      expect((peer.seenAt, peer.done), (damagedAt, false));
+      expect((peer.name, peer.lastFile), ("name of x", "full 1"));
+
+      provider.putDevice("x", ["full 1", "change 1"]);
+      expect(await filesOfPass(), ["change 1"]);
+      peer = await a.peer("x");
+      expect((peer.seenAt, peer.done), (now.millisecondsSinceEpoch, true));
+    });
+
+    test(
+      "a missing head or one without a full copy is not there yet",
+      () async {
+        provider.putDevice("x", ["change 1"]);
+        provider.listing["y"] = "etag";
+        await a.sync();
+        expect(await a.titles(), isEmpty);
+        expect((await a.peer("x")).done, isFalse);
+        expect((await a.state()).joiningSince, isNotNull);
+        expect(provider.takeRequests(), contains("publish"));
+      },
+    );
+  });
+}
