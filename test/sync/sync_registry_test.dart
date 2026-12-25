@@ -13,56 +13,215 @@ import 'package:sheetopia/data/services/database/database.dart';
 import 'sync_test_database.dart';
 
 void main() {
-  group("registry", () {
-    test("finds known tables only", () {
-      final registry = SyncRegistry(const [
-        testCategories,
-        testExercises,
-        testScores,
-      ]);
-      expect(registry["t_scores"], same(testScores));
-      expect(registry["from_newer_version"], isNull);
+  setUpAll(loadTestRegistries);
+
+  group("loading", () {
+    late Database db;
+
+    setUp(() async => db = await openSyncTestDatabase(() => 0));
+    tearDown(() => db.close());
+
+    test("reads keys, defaults and references, parents first", () {
+      final names = [for (final table in testRegistry.tables) table.name];
+      expect(names, unorderedEquals([for (final t in testTables) t.name]));
+      expect(
+        names.indexOf("t_scores"),
+        greaterThan(names.indexOf("t_categories")),
+      );
+      expect(
+        names.indexOf("t_scores"),
+        greaterThan(names.indexOf("t_exercises")),
+      );
+      expect(names.last, "t_bookmarks");
+
+      final scores = testRegistry["t_scores"]!;
+      expect(scores.keys, ["id"]);
+      expect(scores.columns, {
+        "title": null,
+        "category": null,
+        "owner": null,
+        "file": null,
+        "rating": null,
+        "pinned": 0,
+      });
+      expect(
+        {
+          for (final MapEntry(:key, :value) in scores.references.entries)
+            key: (value.table, value.onDelete),
+        },
+        {
+          "category": ("t_categories", OnDelete.setNull),
+          "owner": ("t_exercises", OnDelete.cascade),
+        },
+      );
+      expect(testRegistry["t_bookmarks"]!.keys, ["score", "page"]);
+      expect(testRegistry["from_newer_version"], isNull);
     });
 
-    void rejects(String reason, List<SyncTable> tables) => test(
-      "rejects $reason",
-      () => expect(() => SyncRegistry(tables), throwsArgumentError),
-    );
+    test("keeps the order of the primary key", () async {
+      await db.customStatement(
+        "CREATE TABLE a(x TEXT, y TEXT, z TEXT, PRIMARY KEY(z, x))",
+      );
+      final registry = await SyncRegistry.load(db, const [
+        SyncTable("a", synced: {"x", "y", "z"}),
+      ]);
+      expect(registry["a"]!.keys, ["z", "x"]);
+    });
 
-    rejects("a table listed twice", const [testCategories, testCategories]);
-    rejects("a table without a key", const [SyncTable("a", keys: [])]);
-    rejects("a child before its parent", const [testScores, testCategories]);
-    rejects("a column that is synced and local", const [
-      SyncTable("a", keys: ["id"], columns: {"b": null}, localColumns: {"b"}),
-    ]);
-    rejects("a reference from an unknown column", const [
-      testCategories,
-      SyncTable(
-        "a",
-        keys: ["id"],
-        references: {"b": SyncReference("t_categories", OnDelete.cascade)},
+    test("accepts local columns a row can be added without", () async {
+      await db.customStatement(
+        "CREATE TABLE a(id TEXT PRIMARY KEY, b TEXT DEFAULT ('x' || 'y'), "
+        "l1 TEXT NOT NULL DEFAULT '', l2 TEXT, "
+        "l3 TEXT NOT NULL GENERATED ALWAYS AS (coalesce(l2, '')))",
+      );
+      final registry = await SyncRegistry.load(db, const [
+        SyncTable("a", synced: {"id", "b"}, local: {"l1", "l2", "l3"}),
+      ]);
+      expect(registry["a"]!.columns, {"b": "xy"});
+    });
+
+    for (final (name, sql, tables, problem) in [
+      (
+        "a column that is not listed",
+        "CREATE TABLE a(id TEXT PRIMARY KEY, b TEXT)",
+        const [
+          SyncTable("a", synced: {"id"}),
+        ],
+        "a: b has to be listed as either synced or local",
       ),
-    ]);
-    rejects("a reference to a composite key", const [
-      testCategories,
-      testExercises,
-      testScores,
-      testBookmarks,
-      SyncTable(
-        "a",
-        keys: ["id"],
-        columns: {"b": null},
-        references: {"b": SyncReference("t_bookmarks", OnDelete.cascade)},
+      (
+        "a key that is not listed",
+        "CREATE TABLE a(id TEXT PRIMARY KEY)",
+        const [SyncTable("a", synced: {})],
+        "a: id has to be listed as either synced or local",
       ),
-    ]);
-    rejects("a key that would be set to null", const [
-      testCategories,
-      SyncTable(
-        "a",
-        keys: ["b"],
-        references: {"b": SyncReference("t_categories", OnDelete.setNull)},
+      (
+        "a column that is listed twice",
+        "CREATE TABLE a(id TEXT PRIMARY KEY, b TEXT)",
+        const [
+          SyncTable("a", synced: {"id", "b"}, local: {"b"}),
+        ],
+        "a: b has to be listed as either synced or local",
       ),
-    ]);
+      (
+        "a local key",
+        "CREATE TABLE a(id TEXT PRIMARY KEY)",
+        const [
+          SyncTable("a", synced: {}, local: {"id"}),
+        ],
+        "a: id is part of the key and has to be synced",
+      ),
+      (
+        "a column that does not exist",
+        "CREATE TABLE a(id TEXT PRIMARY KEY)",
+        const [
+          SyncTable("a", synced: {"id", "b"}),
+        ],
+        "a: b does not exist",
+      ),
+      (
+        "a table that does not exist",
+        "SELECT 1",
+        const [
+          SyncTable("a", synced: {"b"}),
+        ],
+        "a: does not exist",
+      ),
+      (
+        "a table that is listed twice",
+        "CREATE TABLE a(id TEXT PRIMARY KEY)",
+        const [
+          SyncTable("a", synced: {"id"}),
+          SyncTable("a", synced: {"id"}),
+        ],
+        "a: listed twice",
+      ),
+      (
+        "a table without a key",
+        "CREATE TABLE a(b TEXT)",
+        const [
+          SyncTable("a", synced: {"b"}),
+        ],
+        "a: has no key",
+      ),
+      (
+        "a local column rows cannot be added without",
+        "CREATE TABLE a(id TEXT PRIMARY KEY, b TEXT NOT NULL)",
+        const [
+          SyncTable("a", synced: {"id"}, local: {"b"}),
+        ],
+        "a: b is local and needs a default or has to be nullable, because "
+            "rows from other devices come without it",
+      ),
+      (
+        "a reference to a table that does not sync",
+        "CREATE TABLE a(id TEXT PRIMARY KEY "
+            "REFERENCES t_scores(id) ON DELETE CASCADE)",
+        const [
+          SyncTable("a", synced: {"id"}),
+        ],
+        "a: id references t_scores, which does not sync",
+      ),
+      (
+        "a reference to a composite key",
+        "CREATE TABLE a(id TEXT PRIMARY KEY "
+            "REFERENCES t_bookmarks(score) ON DELETE CASCADE)",
+        const [
+          SyncTable("a", synced: {"id"}),
+          ...testTables,
+        ],
+        "a: id references a table with a composite key",
+      ),
+      (
+        "a reference without a rule for deletes",
+        "CREATE TABLE a(id TEXT PRIMARY KEY REFERENCES t_scores(id))",
+        const [
+          SyncTable("a", synced: {"id"}),
+          ...testTables,
+        ],
+        "a: id has to be ON DELETE CASCADE or SET NULL, not NO ACTION",
+      ),
+      (
+        "a key that would be set to null",
+        "CREATE TABLE a(id TEXT PRIMARY KEY "
+            "REFERENCES t_scores(id) ON DELETE SET NULL)",
+        const [
+          SyncTable("a", synced: {"id"}),
+          ...testTables,
+        ],
+        "a: id is part of the key and cannot become null",
+      ),
+      (
+        "a local reference",
+        "CREATE TABLE a(id TEXT PRIMARY KEY, b TEXT "
+            "REFERENCES t_scores(id) ON DELETE CASCADE)",
+        const [
+          SyncTable("a", synced: {"id"}, local: {"b"}),
+          ...testTables,
+        ],
+        "a: b is local, no reference",
+      ),
+      (
+        "references that form a cycle",
+        "CREATE TABLE a(id TEXT PRIMARY KEY, b TEXT "
+            "REFERENCES a(id) ON DELETE CASCADE)",
+        const [
+          SyncTable("a", synced: {"id", "b"}),
+          ...testTables,
+        ],
+        "References form a cycle: a",
+      ),
+    ]) {
+      test("rejects $name", () async {
+        await db.customStatement(sql);
+        await expectLater(
+          SyncRegistry.load(db, tables),
+          throwsA(
+            isA<StateError>().having((e) => e.message, "message", problem),
+          ),
+        );
+      });
+    }
   });
 
   group("triggers", () {
@@ -174,15 +333,16 @@ void main() {
       expect(await schemaVersion(), version);
 
       // title is no longer synced, t_bookmarks is gone
-      await SyncRegistry(const [
-        testCategories,
+      final other = await SyncRegistry.load(db, const [
+        SyncTable("t_categories", synced: {"id"}),
+        SyncTable("t_exercises", synced: {"id"}),
         SyncTable(
           "t_scores",
-          keys: ["id"],
-          columns: {"category": null},
-          localColumns: {"title", "opened"},
+          synced: {"id", "category", "owner"},
+          local: {"title", "file", "rating", "pinned", "opened"},
         ),
-      ]).createTriggers(db, now: "now_ms()");
+      ]);
+      await other.createTriggers(db, now: "now_ms()");
       await db.customStatement("INSERT INTO t_scores(id) VALUES ('s')");
       await db.customStatement("INSERT INTO t_bookmarks VALUES ('s', 1, '')");
       await db.customStatement("UPDATE t_scores SET title = 'a'");

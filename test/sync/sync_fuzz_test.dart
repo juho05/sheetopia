@@ -24,8 +24,8 @@ import 'faulty_sync_provider.dart';
 import 'sync_test_database.dart';
 
 // Random histories on several devices with a faulty backend, then checks that
-// nothing was lost. Not covered yet: files, housekeeping, signing in and out,
-// app updates and a second engine on the same database.
+// nothing was lost. Not covered yet: files, housekeeping, signing in and out and
+// a second engine on the same database.
 //
 //   flutter test test/sync/sync_fuzz_test.dart --dart-define=FUZZ_RUNS=500
 //   flutter test test/sync/sync_fuzz_test.dart --dart-define=FUZZ_FIRST=1234 \
@@ -40,19 +40,6 @@ const _limits = SyncLimits(
   maxChangeFiles: 3,
   keepChangeFiles: 2,
 );
-
-/// An older app version that knows neither ratings nor bookmarks.
-final _oldRegistry = SyncRegistry([
-  testCategories,
-  testExercises,
-  SyncTable(
-    testScores.name,
-    keys: testScores.keys,
-    columns: {...testScores.columns}..remove("rating"),
-    references: testScores.references,
-    localColumns: testScores.localColumns,
-  ),
-]);
 
 class _Kill implements Exception {
   const new();
@@ -151,7 +138,7 @@ class _Device {
   final _World world;
   final FaultySyncProvider provider;
   final String name;
-  final SyncRegistry registry;
+  SyncRegistry registry;
 
   /// How far the clock is off, and how coarse it is. With a coarse one, times
   /// are equal all the time.
@@ -181,11 +168,19 @@ class _Device {
       interceptor: _killer,
       copy: copy,
     );
-    restart();
+    await restart();
   }
 
-  /// A new engine, as after a kill.
-  void restart() {
+  Future<void> update() async {
+    registry = testRegistry;
+    await SyncRegistry.dropTriggers(db);
+    await run("UPDATE t_scores SET rating = length(title)");
+    await registry.createTriggers(db, now: "now_ms()");
+    await restart();
+  }
+
+  /// A launch with a new engine, as after a kill.
+  Future<void> restart() async {
     rows = _SteppingRows(db, registry, step);
     repository = SyncRepository(
       provider: provider,
@@ -195,6 +190,7 @@ class _Device {
       now: () => DateTime.fromMillisecondsSinceEpoch(now(), isUtc: true),
       limits: _limits,
     );
+    await rows.start();
   }
 
   Future<void> run(String sql, [List<Object?> args = const []]) =>
@@ -227,6 +223,7 @@ class _Device {
 
   /// The app is open for a while.
   Future<void> session() async {
+    var killed = false;
     provider.onStep = step;
     _killer.armed = true;
     try {
@@ -235,7 +232,7 @@ class _Device {
       world.count("sessions without errors");
     } on _Kill {
       world.count("kills");
-      restart();
+      killed = true;
     } on StorageFullException {
       world.count("storage full");
     } on TemporaryException {
@@ -244,7 +241,7 @@ class _Device {
       _killer.armed = false;
       provider.onStep = () async {};
     }
-    await rows.capture();
+    killed ? await restart() : await rows.capture();
     await expectAppShowsStoredRows(db, registry, reason: name);
   }
 
@@ -368,7 +365,7 @@ Future<void> _runHistory(
   for (var i = 0; i < count; i++) {
     final d = device(
       "D$i",
-      registry: i == 0 && seed.isOdd ? _oldRegistry : testRegistry,
+      registry: i == 0 && seed.isOdd ? oldTestRegistry : testRegistry,
     );
     await d.open();
     await d.db
@@ -429,11 +426,31 @@ Future<void> _runHistory(
     } else if (action < 0.99) {
       provider.replaceWorkspace(world.newId());
       world.count("workspaces replaced");
+    } else if (d.registry == oldTestRegistry) {
+      await d.update();
+      await expectAppShowsStoredRows(d.db, d.registry, reason: d.name);
+      world.count("app updates");
     }
   }
 
-  // a while of regular use without faults
   provider.faults = provider.full = false;
+  await _settleAndCheck(world, provider, devices);
+  final old = devices.where((d) => d.registry == oldTestRegistry).toList();
+  if (old.isEmpty) return;
+  for (final d in old) {
+    await d.update();
+    world.count("app updates");
+  }
+  await _settleAndCheck(world, provider, devices);
+}
+
+/// A while of regular use without faults. Afterwards every device has to have
+/// everything.
+Future<void> _settleAndCheck(
+  _World world,
+  FaultySyncProvider provider,
+  List<_Device> devices,
+) async {
   for (var round = 0; round < 6; round++) {
     if (round < 4) world.now += 5 * _day;
     for (final d in devices) {
@@ -479,6 +496,7 @@ void main() {
   final stats = <String, int>{};
   late Directory directory;
 
+  setUpAll(loadTestRegistries);
   setUpAll(
     () async => directory = await Directory.systemTemp.createTemp("sync_fuzz"),
   );

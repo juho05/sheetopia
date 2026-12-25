@@ -53,6 +53,8 @@ SyncRow _score(String id, {String? title, int time = 1}) => SyncRow(
 );
 
 void main() {
+  setUpAll(loadTestRegistries);
+
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
   late MemorySyncProvider provider;

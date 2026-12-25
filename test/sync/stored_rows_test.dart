@@ -12,6 +12,7 @@ import 'dart:math';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sheetopia/data/repositories/sync/stored_rows.dart';
+import 'package:sheetopia/data/repositories/sync/sync_registry.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/sync/models/stored_row.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
@@ -19,6 +20,8 @@ import 'package:sheetopia/data/services/sync/models/sync_row.dart';
 import 'sync_test_database.dart';
 
 void main() {
+  setUpAll(loadTestRegistries);
+
   late Database db;
   late StoredRows storedRows;
   late int now;
@@ -322,6 +325,273 @@ void main() {
       ((await state())! as Map)["c"],
       containsPair("category", ["c", 1000]),
     );
+  });
+
+  group("a launch after an update", () {
+    /// Rows a newer app version has sent before the update.
+    Future<void> receive({int time = 2000}) => storedRows.merge([
+      SyncRow(
+        table: "t_scores",
+        key: "s",
+        state: StoredRow(
+          live: 1000,
+          cells: {"rating": (value: 4.5, time: time)},
+        ),
+      ),
+      SyncRow(
+        table: "t_bookmarks",
+        key: '["s",3]',
+        state: const StoredRow(live: 1000),
+      ),
+    ]);
+
+    Future<void> launch(SyncRegistry registry, {String? migration}) async {
+      await SyncRegistry.dropTriggers(db);
+      if (migration != null) await run(migration);
+      await registry.createTriggers(db, now: "now_ms()");
+      storedRows = StoredRows(db, registry);
+      await storedRows.start();
+    }
+
+    setUp(() async {
+      await launch(oldTestRegistry);
+      await edit("INSERT INTO t_scores(id, title) VALUES ('s', 'a')");
+    });
+
+    test("shows what newer versions have sent", () async {
+      await receive();
+      expect(await query("SELECT rating FROM t_scores"), [
+        [null],
+      ]);
+      await launch(testRegistry);
+      expect(await query("SELECT title, rating FROM t_scores"), [
+        ["a", 4.5],
+      ]);
+      expect(await query("SELECT score, page FROM t_bookmarks"), [
+        ["s", 3],
+      ]);
+      expect(await lastSeq(), 1, reason: "nothing was edited");
+      await expectAppShowsStoredRows(db, testRegistry);
+    });
+
+    test("captures old edits without touching new columns", () async {
+      await receive();
+      now = 3000;
+      await run("UPDATE t_scores SET title = 'before the kill'");
+      await launch(testRegistry);
+      expect(await query("SELECT title, rating FROM t_scores"), [
+        ["before the kill", 4.5],
+      ]);
+      expect(await lastSeq(), 2);
+    });
+
+    test("captures rows that were added again the same way", () async {
+      await edit("DELETE FROM t_scores");
+      now = 3000;
+      await receive(time: 2500);
+      await run("INSERT INTO t_scores(id, title) VALUES ('s', 'again')");
+      await launch(testRegistry);
+      expect(await query("SELECT title, rating FROM t_scores"), [
+        ["again", 4.5],
+      ]);
+    });
+
+    test("is repeated if it was interrupted", () async {
+      await receive();
+      await SyncRegistry.dropTriggers(db);
+      await testRegistry.createTriggers(db, now: "now_ms()");
+      await expectLater(
+        StoredRows(
+          db,
+          testRegistry,
+          onWritten: {"t_scores": (_) => throw const FormatException()},
+        ).start(),
+        throwsFormatException,
+      );
+      await launch(testRegistry);
+      expect(await query("SELECT rating FROM t_scores"), [
+        [4.5],
+      ]);
+    });
+
+    test("shows a column again that was gone for a while", () async {
+      await launch(testRegistry);
+      await launch(oldTestRegistry);
+      await receive();
+      await launch(testRegistry);
+      expect(await query("SELECT rating FROM t_scores"), [
+        [4.5],
+      ]);
+    });
+
+    test("only captures if nothing is new", () async {
+      await receive();
+      await launch(testRegistry);
+      await run("UPDATE t_scores SET rating = 1");
+      await launch(testRegistry);
+      expect(await query("SELECT rating FROM t_scores"), [
+        [1.0],
+      ]);
+      expect(await lastSeq(), 2);
+    });
+
+    group("with a column filled by the migration", () {
+      const migration = "UPDATE t_scores SET rating = length(title)";
+
+      Future<Object?> rating() async =>
+          (((await state())! as Map)["c"] as Map)["rating"];
+
+      test("keeps and publishes the values", () async {
+        now = 9000;
+        await launch(testRegistry, migration: migration);
+        expect(await query("SELECT rating FROM t_scores"), [
+          [1.0],
+        ]);
+        expect(await rating(), [1.0, 1000], reason: "as old as the row");
+        expect((await read("t_scores", "s"))!.seq, 2);
+        await expectAppShowsStoredRows(db, testRegistry);
+
+        await launch(testRegistry);
+        expect(await lastSeq(), 2, reason: "only once");
+      });
+
+      test("prefers a value another device has set", () async {
+        await receive();
+        await launch(testRegistry, migration: migration);
+        expect(await rating(), [4.5, 2000]);
+        expect(await query("SELECT rating FROM t_scores"), [
+          [4.5],
+        ]);
+        expect(await lastSeq(), 1);
+      });
+
+      test("keeps the values of rows a kill left uncaptured", () async {
+        now = 3000;
+        await run("UPDATE t_scores SET title = 'abc'");
+        await run("INSERT INTO t_scores(id, title) VALUES ('t', 'ab')");
+        await launch(testRegistry, migration: migration);
+        expect(await query("SELECT id, title, rating FROM t_scores"), [
+          ["s", "abc", 3.0],
+          ["t", "ab", 2.0],
+        ]);
+        expect(await rating(), [3.0, 1000]);
+      });
+
+      test("keeps the values of rows that miss a reference", () async {
+        await run("INSERT INTO t_categories VALUES ('c')");
+        await edit("UPDATE t_scores SET category = 'c'");
+        await edit("DELETE FROM t_categories");
+        await run("INSERT INTO t_scores(id) VALUES ('uncaptured')");
+        await launch(testRegistry, migration: migration);
+        expect(await query("SELECT rating FROM t_scores WHERE id = 's'"), [
+          [1.0],
+        ]);
+      });
+
+      test("publishes no defaults", () async {
+        await launch(
+          testRegistry,
+          migration: "UPDATE t_scores SET rating = NULL",
+        );
+        expect(await rating(), isNull);
+        expect(await lastSeq(), 1);
+      });
+    });
+  });
+
+  group("the app is told about", () {
+    final live = {
+      "s": const StoredRow(
+        live: 1,
+        cells: {"title": (value: "a", time: 1), "owner": (value: "x", time: 1)},
+      ),
+    };
+
+    test("written rows, to update derived columns", () async {
+      final seen = <String>[];
+      storedRows = StoredRows(
+        db,
+        testRegistry,
+        onWritten: {
+          "t_scores": (rows) async {
+            for (final MapEntry(:key, value: row) in rows.entries) {
+              seen.add(key);
+              await db.customStatement(
+                "UPDATE t_scores SET opened = ? WHERE id = ?",
+                ["${row.cells["title"]!.value} derived", key],
+              );
+            }
+          },
+        },
+      );
+      await merge({
+        "t_exercises": {"x": const StoredRow(live: 1)},
+        "t_scores": live,
+      });
+      expect(await query("SELECT title, opened FROM t_scores"), [
+        ["a", "a derived"],
+      ]);
+      await merge({"t_scores": live});
+      await edit("UPDATE t_scores SET title = 'b'");
+      expect(seen, ["s"], reason: "not for the app's own edits");
+    });
+
+    test("changed and deleted rows, also through foreign keys", () async {
+      final changes = <ShownChanges>[];
+      final subscription = storedRows.changes.listen(changes.add);
+      addTearDown(subscription.cancel);
+
+      await merge({
+        "t_exercises": {"x": const StoredRow(live: 1)},
+        "t_scores": live,
+      });
+      await edit("INSERT INTO t_categories VALUES ('c')");
+      await pumpEventQueue();
+      expect(changes.single.written, {
+        "t_exercises": {"x"},
+        "t_scores": {"s"},
+      });
+      expect(changes.single.deleted, isEmpty);
+
+      changes.clear();
+      await merge({
+        "t_exercises": {"x": const StoredRow(dead: 5)},
+      });
+      await pumpEventQueue();
+      expect(changes.single.written, isEmpty);
+      expect(changes.single.deleted, {
+        "t_exercises": {"x"},
+        "t_scores": {"s"},
+      });
+    });
+
+    test("the owners of changed rows", () async {
+      final changes = <ShownChanges>[];
+      final subscription = storedRows.changes.listen(changes.add);
+      addTearDown(subscription.cancel);
+
+      await merge({
+        "t_scores": {
+          "s": const StoredRow(live: 1),
+          "s2": const StoredRow(live: 1),
+        },
+        "t_bookmarks": {
+          '["s",1]': const StoredRow(live: 1),
+          '["s",2]': const StoredRow(live: 1),
+          '["s2",1]': const StoredRow(live: 1),
+        },
+      });
+      await pumpEventQueue();
+      expect(changes.single.owners("t_bookmarks"), {"s", "s2"});
+      expect(changes.single.owners("unknown"), isEmpty);
+
+      changes.clear();
+      await merge({
+        "t_bookmarks": {'["s",1]': const StoredRow(dead: 5)},
+      });
+      await pumpEventQueue();
+      expect(changes.single.owners("t_bookmarks"), {"s"});
+    });
   });
 
   group("merge", () {

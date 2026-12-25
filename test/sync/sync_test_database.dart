@@ -16,38 +16,40 @@ import 'package:sheetopia/data/repositories/sync/sync_registry.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/sync/models/stored_row.dart';
 
-const testCategories = SyncTable("t_categories", keys: ["id"]);
-const testExercises = SyncTable("t_exercises", keys: ["id"]);
-const testScores = SyncTable(
-  "t_scores",
-  keys: ["id"],
-  columns: {
-    "title": null,
-    "category": null,
-    "owner": null,
-    "file": null,
-    "rating": null,
-    "pinned": 0,
-  },
-  references: {
-    "category": SyncReference("t_categories", OnDelete.setNull),
-    "owner": SyncReference("t_exercises", OnDelete.cascade),
-  },
-  localColumns: {"opened"},
-);
-const testBookmarks = SyncTable(
-  "t_bookmarks",
-  keys: ["score", "page"],
-  columns: {"label": null},
-  references: {"score": SyncReference("t_scores", OnDelete.cascade)},
-);
+/// Children first on purpose.
+const testTables = [
+  SyncTable("t_bookmarks", synced: {"score", "page", "label"}),
+  SyncTable(
+    "t_scores",
+    synced: {"id", "title", "category", "owner", "file", "rating", "pinned"},
+    local: {"opened"},
+  ),
+  SyncTable("t_exercises", synced: {"id"}),
+  SyncTable("t_categories", synced: {"id"}),
+];
 
-final testRegistry = SyncRegistry(const [
-  testCategories,
-  testExercises,
-  testScores,
-  testBookmarks,
-]);
+late final SyncRegistry testRegistry;
+
+/// An older app version that knows neither ratings nor bookmarks. The column
+/// exists here, but a local one is ignored just the same.
+late final SyncRegistry oldTestRegistry;
+
+/// For setUpAll.
+Future<void> loadTestRegistries() async {
+  final db = Database(NativeDatabase.memory());
+  await _createTables(db);
+  testRegistry = await SyncRegistry.load(db, testTables);
+  oldTestRegistry = await SyncRegistry.load(db, const [
+    SyncTable("t_categories", synced: {"id"}),
+    SyncTable("t_exercises", synced: {"id"}),
+    SyncTable(
+      "t_scores",
+      synced: {"id", "title", "category", "owner", "file", "pinned"},
+      local: {"opened", "rating"},
+    ),
+  ]);
+  await db.close();
+}
 
 DatabaseSetup _setup(int Function() now) => (raw) {
   raw.createFunction(
@@ -71,8 +73,18 @@ Future<Database> openSyncTestDatabase(
       : NativeDatabase(copy, setup: _setup(now));
   if (interceptor != null) executor = executor.interceptWith(interceptor);
   final db = Database(executor);
-  if (copy != null) return db;
+  registry ??= testRegistry;
+  if (copy != null) {
+    await registry.createTriggers(db, now: "now_ms()");
+    return db;
+  }
 
+  await _createTables(db);
+  await registry.createTriggers(db, now: "now_ms()");
+  return db;
+}
+
+Future<void> _createTables(Database db) async {
   await db.customStatement("CREATE TABLE t_categories(id TEXT PRIMARY KEY)");
   await db.customStatement("CREATE TABLE t_exercises(id TEXT PRIMARY KEY)");
   await db.customStatement(
@@ -87,8 +99,6 @@ Future<Database> openSyncTestDatabase(
     "ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED, "
     "page INTEGER, label TEXT, PRIMARY KEY(score, page))",
   );
-  await (registry ?? testRegistry).createTriggers(db, now: "now_ms()");
-  return db;
 }
 
 /// Checks that the app tables show exactly what the stored rows say.

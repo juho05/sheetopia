@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
@@ -15,24 +16,208 @@ import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/sync/models/stored_row.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
 
+/// Rows in the app tables that were changed by [StoredRows] and not by the app.
+class ShownChanges {
+  /// table -> keys
+  final Map<String, Set<String>> written = {};
+
+  /// table -> keys
+  final Map<String, Set<String>> deleted = {};
+
+  /// The first key part of all changed rows of [table], e.g. the scores whose
+  /// tags changed. Only for tables with a composite key.
+  Set<String> owners(String table) => {
+    for (final key in [...?written[table], ...?deleted[table]])
+      (jsonDecode(key) as List).first as String,
+  };
+
+  void _add(String table, String key, {required bool exists}) {
+    final (to, from) = exists ? (written, deleted) : (deleted, written);
+    to.putIfAbsent(table, () => {}).add(key);
+    from[table]?.remove(key);
+  }
+}
+
 /// Keeps the _sync_rows and the app tables synced. Works
 /// without a backend and has to run whether or not the device is signed in.
 class StoredRows {
   static const _chunkSize = 500;
 
+  /// The columns that were shown before (table -> columns).
+  static const _shownColumnsKey = "sync.shown_columns";
+
   final Database _db;
   final SyncRegistry _registry;
 
-  new(this._db, this._registry);
+  /// Sets the local columns that are derived from synced ones, e.g. the search
+  /// text of a score (table -> callback). Called with the rows (key -> stored
+  /// row) that sync just wrote to the table in chunks and in the same
+  /// transaction. Not called when a deleted parent sets a reference to null, so
+  /// nothing should be derived from references. Must not write synced columns,
+  /// the change would never sync.
+  final Map<String, Future<void> Function(Map<String, StoredRow> rows)>
+  _onWritten;
+
+  final StreamController<ShownChanges> _changes = StreamController.broadcast();
+
+  new(this._db, this._registry, {this._onWritten = const {}});
+
+  Stream<ShownChanges> get changes => _changes.stream;
+
+  Future<T> _transaction<T>(
+    Future<T> Function(ShownChanges changes) work,
+  ) async {
+    final changes = ShownChanges();
+    final result = await _db.transaction(() => work(changes));
+    if (changes.written.isNotEmpty || changes.deleted.isNotEmpty) {
+      _changes.add(changes);
+    }
+    return result;
+  }
+
+  /// Has to run at every launch before the app writes anything. Captures what a
+  /// kill left behind. After an update it shows the values newer app versions
+  /// have sent for tables and columns that are now known.
+  Future<void> start() => _transaction((changes) async {
+    final entry = await _db.managers.keyValueTable
+        .filter((f) => f.key.equals(_shownColumnsKey))
+        .getSingleOrNull();
+    final before = entry == null
+        ? null
+        : {
+            for (final MapEntry(key: table, value: columns)
+                in (jsonDecode(entry.value) as Map<String, Object?>).entries)
+              table: (columns as List).cast<String>().toSet(),
+          };
+
+    final edited = await _compare(before);
+
+    final added =
+        {
+          for (final table in _registry.tables)
+            table: table.columns.keys.toSet().difference(
+              before?[table.name] ?? const {},
+            ),
+        }..removeWhere(
+          (table, columns) =>
+              columns.isEmpty && (before?.containsKey(table.name) ?? false),
+        );
+    for (final MapEntry(key: table, value: columns) in added.entries) {
+      await _storeMigrated(table, columns);
+    }
+    if (edited || added.isNotEmpty) {
+      await _show(changes, {
+        for (final table in added.keys) table.name: await _storedKeys(table),
+      });
+    }
+
+    final shown = jsonEncode({
+      for (final table in _registry.tables)
+        table.name: table.columns.keys.toList(),
+    });
+    if (shown != entry?.value) {
+      await _db
+          .into(_db.keyValueTable)
+          .insertOnConflictUpdate(
+            KeyValueTableCompanion.insert(key: _shownColumnsKey, value: shown),
+          );
+    }
+  });
+
+  Future<Set<String>> _storedKeys(SyncTableSchema table) async {
+    final rows = await _db
+        .customSelect(
+          "SELECT pk FROM _sync_rows WHERE tbl = ?",
+          variables: [Variable.withString(table.name)],
+        )
+        .get();
+    return {for (final row in rows) row.read("pk")};
+  }
+
+  /// Stores and publishes what a migration has written to the new [columns],
+  /// where no device has set a value yet.
+  Future<void> _storeMigrated(
+    SyncTableSchema table,
+    Set<String> columns,
+  ) async {
+    if (columns.isEmpty) return;
+
+    final firstSeq = await _readSeq();
+    var seq = firstSeq;
+    for (final keys in (await _storedKeys(table)).slices(_chunkSize)) {
+      final rows = await _readRows(table, keys);
+      await _db.batch((batch) {
+        for (final row in rows) {
+          final stored = row.stored;
+          final app = row.app;
+          if (!stored.exists || app == null) continue;
+
+          final migrated = {
+            for (final column in columns)
+              if (!stored.cells.containsKey(column) &&
+                  app[column] != table.columns[column])
+                // As old as the row, so that a real edit on any device wins.
+                column: (value: app[column], time: stored.live!),
+          };
+          if (migrated.isEmpty) continue;
+
+          final state = StoredRow(
+            live: stored.live,
+            dead: stored.dead,
+            cells: {...stored.cells, ...migrated},
+          );
+          _save(batch, table, row.key, state, ++seq, row.incomplete);
+        }
+      });
+    }
+    if (seq != firstSeq) await _writeSeq(seq);
+  }
+
+  Future<int> _readSeq() async =>
+      (await _db.managers.syncStateTable.getSingle()).seq;
+
+  Future<void> _writeSeq(int seq) => _db
+      .update(_db.syncStateTable)
+      .write(SyncStateTableCompanion(seq: Value(seq)));
+
+  void _save(
+    Batch batch,
+    SyncTableSchema table,
+    String key,
+    StoredRow row,
+    int seq,
+    bool incomplete,
+  ) => batch.insert(
+    _db.syncRowsTable,
+    SyncRowsTableCompanion.insert(
+      tbl: table.name,
+      pk: key,
+      state: jsonEncode(row),
+      seq: seq,
+      incomplete: incomplete,
+      files: Value(row.fileHashes),
+    ),
+    mode: InsertMode.insertOrReplace,
+  );
 
   // app tables -> stored rows
-  Future<void> capture() => _db.transaction(() async {
+  Future<void> capture() => _transaction(_capture);
+
+  Future<void> _capture(ShownChanges changes) async {
+    if (await _compare()) await _show(changes);
+  }
+
+  /// Stores what the app has written. Returns false if there was nothing.
+  ///
+  /// [columns] limits what is compared (table -> columns), for edits made
+  /// before the other columns were known.
+  Future<bool> _compare([Map<String, Set<String>>? columns]) async {
     final dirty = await _db
         .customSelect(
           "SELECT tbl, pk, max(at) AS at FROM _sync_dirty GROUP BY tbl, pk",
         )
         .get();
-    if (dirty.isEmpty) return;
+    if (dirty.isEmpty) return false;
 
     final editedAt = <String, Map<String, int>>{};
     for (final row in dirty) {
@@ -40,31 +225,31 @@ class StoredRows {
       keys[row.read("pk")] = row.read("at");
     }
 
-    final firstSeq = (await _db.managers.syncStateTable.getSingle()).seq;
+    final firstSeq = await _readSeq();
     var seq = firstSeq;
     for (final table in _registry.tables) {
       for (final chunk in (editedAt[table.name]?.entries ?? const []).slices(
         _chunkSize,
       )) {
-        seq = await _captureChunk(table, Map.fromEntries(chunk), seq);
+        seq = await _captureChunk(
+          table,
+          Map.fromEntries(chunk),
+          seq,
+          columns?[table.name],
+        );
       }
     }
 
-    if (seq != firstSeq) {
-      await _db
-          .update(_db.syncStateTable)
-          .write(SyncStateTableCompanion(seq: Value(seq)));
-    }
+    if (seq != firstSeq) await _writeSeq(seq);
     await _db.delete(_db.syncDirtyTable).go();
-
-    await _show();
-  });
+    return true;
+  }
 
   Future<void> merge(Iterable<SyncRow> rows) async {
     for (final chunk in rows.slices(_chunkSize)) {
-      await _db.transaction(() async {
-        await capture();
-        await _show(await _mergeChunk(chunk));
+      await _transaction((changes) async {
+        await _capture(changes);
+        await _show(changes, await _mergeChunk(chunk));
       });
     }
   }
@@ -141,7 +326,10 @@ class StoredRows {
       StoredRow.fromJson(jsonDecode(state) as Map<String, Object?>);
 
   // stored rows -> app tables
-  Future<void> _show([Map<String, Set<String>> changed = const {}]) async {
+  Future<void> _show(
+    ShownChanges changes, [
+    Map<String, Set<String>> changed = const {},
+  ]) async {
     final keys = {
       for (final MapEntry(key: table, value: keys) in changed.entries)
         table: {...keys},
@@ -157,7 +345,7 @@ class StoredRows {
     final gone = <String, List<String>>{};
     for (final table in _registry.tables) {
       for (final chunk in (keys[table.name] ?? const {}).slices(_chunkSize)) {
-        final hidden = await _writeChunk(table, chunk);
+        final hidden = await _writeChunk(table, chunk, changes);
         gone.putIfAbsent(table.name, () => []).addAll(hidden);
       }
     }
@@ -166,12 +354,16 @@ class StoredRows {
     for (final table in _registry.tables.reversed) {
       await _deleteRows(table, gone[table.name] ?? const []);
     }
-    await _settle();
+    await _settle(changes);
   }
 
   /// Writes the rows that can be shown and marks the incomplete ones. Returns
   /// the keys that have to be deleted from the app table.
-  Future<List<String>> _writeChunk(SyncTable table, List<String> keys) async {
+  Future<List<String>> _writeChunk(
+    SyncTableSchema table,
+    List<String> keys,
+    ShownChanges changes,
+  ) async {
     final rows = await _readRows(table, keys);
 
     final columns = [...table.keys, ...table.columns.keys];
@@ -185,6 +377,7 @@ class StoredRows {
         '${updates.isEmpty ? "DO NOTHING" : "DO UPDATE SET ${updates.join(", ")}"}';
 
     final gone = <String>[];
+    final written = <String, StoredRow>{};
     await _db.batch((batch) {
       for (final row in rows) {
         _markIncomplete(batch, table, row);
@@ -209,12 +402,15 @@ class StoredRows {
           [..._keyValues(table, row.key), ...values.values],
           [TableUpdate(table.name)],
         );
+        written[row.key] = row.stored;
+        changes._add(table.name, row.key, exists: true);
       }
     });
+    if (written.isNotEmpty) await _onWritten[table.name]?.call(written);
     return gone;
   }
 
-  Future<void> _deleteRows(SyncTable table, List<String> keys) async {
+  Future<void> _deleteRows(SyncTableSchema table, List<String> keys) async {
     if (keys.isEmpty) return;
     final match = table.keys.map((key) => '"$key" = ?').join(" AND ");
     await _db.batch((batch) {
@@ -230,7 +426,7 @@ class StoredRows {
 
   /// Marks the rows SQLite deleted or cleared through a foreign key while
   /// others were deleted. None of this was an edit.
-  Future<void> _settle() async {
+  Future<void> _settle(ShownChanges changes) async {
     final dirty = await _db
         .customSelect("SELECT DISTINCT tbl, pk FROM _sync_dirty")
         .get();
@@ -246,6 +442,7 @@ class StoredRows {
         await _db.batch((batch) {
           for (final row in rows) {
             _markIncomplete(batch, table, row);
+            changes._add(table.name, row.key, exists: row.app != null);
           }
         });
         _db.notifyUpdates({TableUpdate(table.name)});
@@ -254,7 +451,7 @@ class StoredRows {
     await _db.delete(_db.syncDirtyTable).go();
   }
 
-  void _markIncomplete(Batch batch, SyncTable table, _Row row) {
+  void _markIncomplete(Batch batch, SyncTableSchema table, _Row row) {
     final incomplete = row.stored.exists && row.missing.isNotEmpty;
     if (incomplete == row.incomplete) return;
     batch.update(
@@ -264,22 +461,23 @@ class StoredRows {
     );
   }
 
-  static List<Object?> _keyValues(SyncTable table, String key) =>
+  static List<Object?> _keyValues(SyncTableSchema table, String key) =>
       table.keys.length == 1 ? [key] : jsonDecode(key) as List;
 
   /// [editedAt] is key -> time of the last edit.
   /// Returns the last used seq.
   Future<int> _captureChunk(
-    SyncTable table,
+    SyncTableSchema table,
     Map<String, int> editedAt,
     int seq,
+    Set<String>? columns,
   ) async {
     final rows = await _readRows(table, editedAt.keys);
 
     await _db.batch((batch) {
       for (final row in rows) {
         final stored = row.stored;
-        final captured = _captureRow(table, row, editedAt[row.key]!);
+        final captured = _captureRow(table, row, editedAt[row.key]!, columns);
         if (captured == null) {
           _markIncomplete(batch, table, row);
           continue;
@@ -289,29 +487,26 @@ class StoredRows {
         final incomplete =
             captured.exists &&
             row.missing.any((c) => captured.cells[c] == stored.cells[c]);
-        batch.insert(
-          _db.syncRowsTable,
-          SyncRowsTableCompanion.insert(
-            tbl: table.name,
-            pk: row.key,
-            state: jsonEncode(captured),
-            seq: ++seq,
-            incomplete: incomplete,
-            files: Value(captured.fileHashes),
-          ),
-          mode: InsertMode.insertOrReplace,
-        );
+        _save(batch, table, row.key, captured, ++seq, incomplete);
       }
     });
     return seq;
   }
 
   /// null if the app table shows what the stored row says.
-  static StoredRow? _captureRow(SyncTable table, _Row row, int at) {
+  static StoredRow? _captureRow(
+    SyncTableSchema table,
+    _Row row,
+    int at,
+    Set<String>? columns,
+  ) {
     final stored = row.stored;
-    final app = row.app;
+    var app = row.app;
 
     if (app == null) return stored.exists ? stored.delete(at) : null;
+    if (columns != null) {
+      app = {...app}..removeWhere((column, _) => !columns.contains(column));
+    }
     if (!stored.exists) return stored.add(app, at);
 
     final shown = _shownValues(table, stored, row.missing);
@@ -325,7 +520,7 @@ class StoredRows {
   /// What the app table should hold for an existing stored row. [missing] are
   /// the references whose target is not in the app tables.
   static Map<String, Object?> _shownValues(
-    SyncTable table,
+    SyncTableSchema table,
     StoredRow stored,
     Set<String> missing,
   ) => {
@@ -341,7 +536,10 @@ class StoredRows {
   };
 
   /// Reads the stored and the app version of each key.
-  Future<List<_Row>> _readRows(SyncTable table, Iterable<String> keys) async {
+  Future<List<_Row>> _readRows(
+    SyncTableSchema table,
+    Iterable<String> keys,
+  ) async {
     final columns = table.columns.keys.toList();
     final keyValues = {
       for (final (i, key) in table.keys.indexed)
@@ -419,8 +617,7 @@ typedef _Row = ({
   StoredRow stored,
   bool incomplete,
 
-  /// The raw values of the synced columns, null if the row is not in the app
-  /// table.
+  /// The raw values of the synced columns.
   Map<String, Object?>? app,
 
   /// The references whose target is not in the app tables.

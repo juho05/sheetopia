@@ -113,10 +113,13 @@ class Database extends _$Database {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) async {
+    onCreate: (m) => transaction(() async {
       await m.createAll();
       await into(syncStateTable).insert(const SyncStateTableCompanion());
-    },
+      // Drift writes the version only after beforeOpen. If the app was killed
+      // before that, it would create everything again and fail.
+      await customStatement("PRAGMA user_version = $schemaVersion");
+    }),
     onUpgrade: (m, from, to) async {
       if (from > to) {
         throw _downgrade = DatabaseDowngradeException(from: from, to: to);

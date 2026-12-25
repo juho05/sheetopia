@@ -16,6 +16,29 @@ import 'generated/schema_v16.dart' as v16;
 import 'generated/schema_v18.dart' as v18;
 import 'generated/schema_v19.dart' as v19;
 
+/// Is killed right before or after the migration is committed.
+class _KilledDatabase extends Database {
+  final bool committed;
+
+  _KilledDatabase(super.executor, {required this.committed});
+
+  Future<void> _run(Future<void> Function() migrate) async {
+    if (committed) return migrate();
+    await transaction(() async {
+      await migrate();
+      throw const FormatException("killed");
+    });
+  }
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) => _run(() => super.migration.onCreate(m)),
+    onUpgrade: (m, from, to) =>
+        _run(() => super.migration.onUpgrade(m, from, to)),
+    beforeOpen: (_) => throw const FormatException("killed"),
+  );
+}
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late SchemaVerifier verifier;
@@ -218,6 +241,38 @@ void main() {
         );
       },
     );
+  }
+
+  for (final fromVersion in [null, 1, 22]) {
+    for (final committed in [false, true]) {
+      test(
+        'the database opens after a kill ${committed ? 'after' : 'before'} '
+        'the commit of '
+        '${fromVersion == null ? 'onCreate' : 'an upgrade from $fromVersion'}',
+        () async {
+          final dir = await Directory.systemTemp.createTemp();
+          addTearDown(() => dir.delete(recursive: true));
+          final file = File("${dir.path}/db.sqlite");
+          if (fromVersion != null) {
+            final schema = await verifier.schemaAt(fromVersion);
+            schema.rawDatabase.execute("VACUUM INTO ?", [file.path]);
+          }
+
+          final killed = _KilledDatabase(
+            NativeDatabase(file),
+            committed: committed,
+          );
+          await expectLater(killed.open(), throwsFormatException);
+          await killed.close();
+
+          final db = Database(NativeDatabase(file));
+          addTearDown(db.close);
+          await db.open();
+          expect(await db.select(db.syncStateTable).get(), hasLength(1));
+          await db.validateDatabaseSchema();
+        },
+      );
+    }
   }
 
   test('opening a database from a newer app version fails', () async {

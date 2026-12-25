@@ -8,6 +8,16 @@
 
 import 'package:drift/drift.dart';
 
+/// has to name every column of the table
+class SyncTable {
+  final String name;
+
+  final Set<String> synced;
+  final Set<String> local;
+
+  const new(this.name, {required this.synced, this.local = const {}});
+}
+
 enum OnDelete { cascade, setNull }
 
 class SyncReference {
@@ -17,7 +27,7 @@ class SyncReference {
   const new(this.table, this.onDelete);
 }
 
-class SyncTable {
+class SyncTableSchema {
   final String name;
 
   final List<String> keys;
@@ -29,15 +39,11 @@ class SyncTable {
   /// The columns out of [keys] and [columns] that reference another table.
   final Map<String, SyncReference> references;
 
-  /// Columns that never sync including generated ones.
-  final Set<String> localColumns;
-
-  const new(
-    this.name, {
+  const new({
+    required this.name,
     required this.keys,
-    this.columns = const {},
-    this.references = const {},
-    this.localColumns = const {},
+    required this.columns,
+    required this.references,
   });
 }
 
@@ -48,58 +54,170 @@ class SyncRegistry {
   static final _triggerName = RegExp(r'_sync_(insert|update|delete)$');
 
   /// parents come before the tables that reference them
-  final List<SyncTable> tables;
+  final List<SyncTableSchema> tables;
 
-  final Map<String, SyncTable> _byName;
+  final Map<String, SyncTableSchema> _byName;
 
-  /// throws an [ArgumentError] if [tables] contradict each other
-  new(List<SyncTable> tables)
+  new _(List<SyncTableSchema> tables)
     : tables = List.unmodifiable(tables),
-      _byName = {for (final table in tables) table.name: table} {
-    final parents = <String, SyncTable>{};
+      _byName = {for (final table in tables) table.name: table};
+
+  /// Throws a [StateError] if a column is not listed or if sync cannot work with
+  /// the schema in [db].
+  static Future<SyncRegistry> load(
+    DatabaseConnectionUser db,
+    List<SyncTable> tables,
+  ) async {
+    final problems = <String>[];
+    final schemas = <String, SyncTableSchema>{};
     for (final table in tables) {
-      _check(table, parents);
-      parents[table.name] = table;
+      if (schemas.containsKey(table.name)) {
+        problems.add("${table.name}: listed twice");
+      }
+      schemas[table.name] = await _read(db, table, problems);
     }
+    for (final schema in schemas.values) {
+      for (final MapEntry(key: column, value: reference)
+          in schema.references.entries) {
+        final parent = schemas[reference.table];
+        if (parent == null) {
+          problems.add(
+            "${schema.name}: $column references ${reference.table}, "
+            "which does not sync",
+          );
+        } else if (parent.keys.length != 1) {
+          problems.add(
+            "${schema.name}: $column references a table with a composite key",
+          );
+        }
+      }
+    }
+    if (problems.isNotEmpty) throw StateError(problems.join("\n"));
+
+    return SyncRegistry._(_parentsFirst(schemas));
   }
 
-  /// null if this app version does not know the table
-  SyncTable? operator [](String name) => _byName[name];
-
-  static void _check(SyncTable table, Map<String, SyncTable> parents) {
+  static Future<SyncTableSchema> _read(
+    DatabaseConnectionUser db,
+    SyncTable table,
+    List<String> problems,
+  ) async {
     void require(bool condition, String message) {
-      if (!condition) throw ArgumentError("${table.name}: $message");
+      if (!condition) problems.add("${table.name}: $message");
     }
 
-    require(!parents.containsKey(table.name), "listed twice");
-    require(table.keys.isNotEmpty, "has no key");
+    final variables = [Variable.withString(table.name)];
+    final columns = await db
+        .customSelect(
+          'SELECT name, "notnull", dflt_value, pk, hidden '
+          "FROM pragma_table_xinfo(?) ORDER BY pk, cid",
+          variables: variables,
+        )
+        .get();
+    final foreignKeys = await db
+        .customSelect(
+          'SELECT "from", "table", on_delete FROM pragma_foreign_key_list(?)',
+          variables: variables,
+        )
+        .get();
+    require(columns.isNotEmpty, "does not exist");
 
-    final synced = {...table.keys, ...table.columns.keys};
-    final all = {...synced, ...table.localColumns};
-    require(
-      all.length ==
-          table.keys.length + table.columns.length + table.localColumns.length,
-      "has a column that is listed twice",
-    );
-
-    for (final MapEntry(key: column, value: reference)
-        in table.references.entries) {
-      require(synced.contains(column), "$column is not a synced column");
-      final parent = parents[reference.table];
-      require(parent != null, "${reference.table} has to be listed before it");
+    final keys = <String>[];
+    final defaults = <String, Object?>{};
+    for (final column in columns) {
+      final name = column.read<String>("name");
+      final isLocal = table.local.contains(name);
       require(
-        parent!.keys.length == 1,
-        "$column references a table with a composite key",
+        isLocal != table.synced.contains(name),
+        "$name has to be listed as either synced or local",
+      );
+      if (column.read<int>("pk") > 0) {
+        keys.add(name);
+        require(!isLocal, "$name is part of the key and has to be synced");
+        continue;
+      }
+
+      final defaultSql = column.readNullable<String>("dflt_value");
+      if (isLocal) {
+        final generated = column.read<int>("hidden") > 1;
+        require(
+          generated || !column.read<bool>("notnull") || defaultSql != null,
+          "$name is local and needs a default or has to be nullable, because "
+          "rows from other devices come without it",
+        );
+        continue;
+      }
+      defaults[name] = defaultSql == null
+          ? null
+          : (await db.customSelect("SELECT ($defaultSql) AS v").getSingle())
+                .data["v"];
+    }
+    require(columns.isEmpty || keys.isNotEmpty, "has no key");
+
+    final existing = {
+      for (final column in columns) column.read<String>("name"),
+    };
+    for (final column in {...table.synced, ...table.local}) {
+      require(
+        columns.isEmpty || existing.contains(column),
+        "$column does not exist",
+      );
+    }
+
+    final references = <String, SyncReference>{};
+    for (final foreignKey in foreignKeys) {
+      final column = foreignKey.read<String>("from");
+      final rule = foreignKey.read<String>("on_delete");
+      require(!table.local.contains(column), "$column is local, no reference");
+      require(
+        rule == "CASCADE" || rule == "SET NULL",
+        "$column has to be ON DELETE CASCADE or SET NULL, not $rule",
       );
       require(
-        reference.onDelete != OnDelete.setNull || !table.keys.contains(column),
+        rule != "SET NULL" || !keys.contains(column),
         "$column is part of the key and cannot become null",
       );
+      references[column] = SyncReference(
+        foreignKey.read("table"),
+        rule == "SET NULL" ? OnDelete.setNull : OnDelete.cascade,
+      );
     }
+
+    return SyncTableSchema(
+      name: table.name,
+      keys: keys,
+      columns: defaults,
+      references: references,
+    );
   }
 
-  /// Creates the triggers that note in `_sync_dirty` which row was written and when.
-  /// [now] is the SQL expression for the current time in unix millis.
+  static List<SyncTableSchema> _parentsFirst(
+    Map<String, SyncTableSchema> tables,
+  ) {
+    final ordered = <SyncTableSchema>[];
+    final added = <String>{};
+    while (ordered.length < tables.length) {
+      final next = tables.values
+          .where(
+            (table) =>
+                !added.contains(table.name) &&
+                table.references.values.every((r) => added.contains(r.table)),
+          )
+          .firstOrNull;
+      if (next == null) {
+        final cycle = tables.keys.where((name) => !added.contains(name));
+        throw StateError("References form a cycle: ${cycle.join(", ")}");
+      }
+      ordered.add(next);
+      added.add(next.name);
+    }
+    return ordered;
+  }
+
+  SyncTableSchema? operator [](String name) => _byName[name];
+
+  /// Creates the triggers that store in `_sync_dirty` which row was written and when.
+  /// [now]: SQL expression for the current time in unix millis.
   Future<void> createTriggers(
     DatabaseConnectionUser db, {
     String now = _sqliteNow,
@@ -141,7 +259,7 @@ class SyncRegistry {
   }
 
   /// name -> SQL
-  static Map<String, String> _triggers(SyncTable table, String now) {
+  static Map<String, String> _triggers(SyncTableSchema table, String now) {
     String markDirty(String row) {
       final keys = [for (final key in table.keys) '$row."$key"'];
       final pk = keys.length == 1
