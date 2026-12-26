@@ -19,6 +19,7 @@ import 'package:sheetopia/data/services/sync/models/stored_row.dart';
 /// Children first on purpose.
 const testTables = [
   SyncTable("t_bookmarks", synced: {"score", "page", "label"}),
+  _uploadList,
   SyncTable(
     "t_scores",
     synced: {"id", "title", "category", "owner", "file", "rating", "pinned"},
@@ -27,6 +28,11 @@ const testTables = [
   SyncTable("t_exercises", synced: {"id"}),
   SyncTable("t_categories", synced: {"id"}),
 ];
+
+const _uploadList = SyncTable(
+  "blob_registry",
+  synced: {"hash", "size", "upload"},
+);
 
 late final SyncRegistry testRegistry;
 
@@ -47,6 +53,7 @@ Future<void> loadTestRegistries() async {
       synced: {"id", "title", "category", "owner", "file", "pinned"},
       local: {"opened", "rating"},
     ),
+    _uploadList,
   ]);
   await db.close();
 }

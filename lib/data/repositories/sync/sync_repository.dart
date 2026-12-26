@@ -291,8 +291,8 @@ class SyncRepository {
     await _db.transaction(() async {
       await _storedRows.capture();
 
-      // TODO also empty the app table once it exists, before _sync_dirty
       const uploadList = "blob_registry";
+      await _db.managers.blobRegistryTable.delete();
       await _db.managers.syncRowsTable
           .filter((f) => f.tbl.equals(uploadList))
           .delete();

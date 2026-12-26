@@ -35,6 +35,15 @@ class MemorySyncProvider extends FileSyncProvider {
   /// Runs before a head is written and again afterwards.
   Future<void> Function() onHeadPut = () async {};
 
+  /// Runs after a part of an upload is written.
+  Future<void> Function(BlobPart part) onBlobPut = (_) async {};
+
+  /// Runs before a part of an upload is read.
+  Future<void> Function() onBlobGet = () async {};
+
+  /// The backend is full once [files] have this many bytes.
+  int? quota;
+
   /// Every request since the last [takeRequests].
   final List<String> _requests = [];
 
@@ -59,6 +68,14 @@ class MemorySyncProvider extends FileSyncProvider {
       utf8.encode(jsonEncode({"workspaceId": id})),
     );
   }
+
+  int get usedBytes =>
+      files.values.fold(0, (sum, file) => sum + file.bytes.length);
+
+  Set<String> get blobPaths => {
+    for (final path in files.keys)
+      if (path.startsWith("blobs/")) path,
+  };
 
   List<String> takeRequests() {
     final requests = [..._requests];
@@ -150,6 +167,9 @@ class MemorySyncProvider extends FileSyncProvider {
       throw const TemporaryException();
     }
     if (onlyIfAbsent && files.containsKey(path)) return null;
+    if (quota case final quota? when usedBytes + bytes.length > quota) {
+      throw const StorageFullException();
+    }
 
     final isHead = path.startsWith("heads/");
     if (isHead) await onHeadPut();
@@ -166,6 +186,18 @@ class MemorySyncProvider extends FileSyncProvider {
   Future<void> delete(String path) async {
     _requests.add("delete $path");
     files.remove(path);
+  }
+
+  @override
+  Future<void> writeBlobPart(BlobPart part, Uint8List bytes) async {
+    await super.writeBlobPart(part, bytes);
+    await onBlobPut(part);
+  }
+
+  @override
+  Future<Uint8List?> readBlobPart(BlobPart part) async {
+    await onBlobGet();
+    return super.readBlobPart(part);
   }
 
   @override

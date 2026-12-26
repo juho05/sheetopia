@@ -273,9 +273,9 @@ class SyncRegistry {
       for (final column in [...table.keys, ...table.columns.keys]) '"$column"',
     ].join(", ");
 
-    String trigger(String kind, String event, List<String> notes) =>
+    String trigger(String kind, String event, List<String> statements) =>
         'CREATE TRIGGER "${table.name}_sync_$kind" '
-        'AFTER $event ON "${table.name}" BEGIN ${notes.join(" ")} END';
+        'AFTER $event ON "${table.name}" BEGIN ${statements.join(" ")} END';
 
     return {
       "${table.name}_sync_insert": trigger("insert", "INSERT", [

@@ -53,3 +53,10 @@ final class UpdateRequiredException extends SyncException {
 final class WorkspaceMissingException extends SyncException {
   const new([super.message]);
 }
+
+/// This device does not have the space for a download.
+final class DeviceFullException extends SyncException {
+  final int neededBytes;
+
+  const new(this.neededBytes, [super.message]);
+}

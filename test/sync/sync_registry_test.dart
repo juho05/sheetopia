@@ -235,7 +235,7 @@ void main() {
 
     tearDown(() => db.close());
 
-    /// What was noted since the last call.
+    /// What was marked since the last call.
     Future<List<(String, String, int)>> takeDirty() async {
       final rows = await db.managers.syncDirtyTable
           .orderBy((o) => o.n.asc())
@@ -249,7 +249,7 @@ void main() {
           "schema_version",
         );
 
-    test("note inserts, updates and deletes", () async {
+    test("mark inserts, updates and deletes", () async {
       await db.customStatement("INSERT INTO t_scores(id) VALUES ('s')");
       expect(await takeDirty(), [("t_scores", "s", 1000)]);
 
@@ -267,7 +267,7 @@ void main() {
       expect(await takeDirty(), [("t_scores", "s", 2000)]);
     });
 
-    test("note both keys if a key changes", () async {
+    test("mark both keys if a key changes", () async {
       await db.customStatement("INSERT INTO t_scores(id) VALUES ('s')");
       await takeDirty();
       await db.customStatement("UPDATE t_scores SET id = 'new'");
@@ -284,7 +284,7 @@ void main() {
       expect(await takeDirty(), isEmpty);
     });
 
-    test("note rows changed through a foreign key", () async {
+    test("mark rows changed through a foreign key", () async {
       await db.customStatement("INSERT INTO t_categories VALUES ('c')");
       await db.customStatement(
         "INSERT INTO t_scores(id, category) VALUES ('s', 'c')",

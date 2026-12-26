@@ -11,6 +11,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart';
 import 'package:sheetopia/data/services/sync/file_sync_provider.dart';
 import 'package:sheetopia/data/services/sync/models/stored_row.dart';
 import 'package:sheetopia/data/services/sync/sync_codec.dart';
@@ -19,7 +20,7 @@ import 'package:sheetopia/data/services/sync/sync_exception.dart';
 import 'memory_sync_provider.dart';
 
 /// A backend that lists late, serves old or half-written files for a while,
-/// runs full and loses requests and answers.
+/// runs full and loses requests, answers and uploads.
 ///
 /// Heads are not damaged for good yet. Other devices can only get past one by
 /// taking over its device.
@@ -43,6 +44,9 @@ class FaultySyncProvider extends MemorySyncProvider {
 
   /// The merge of everything a head has ever listed.
   final Map<(String, String), StoredRow> published = {};
+
+  /// The IDs of the uploads that lost a part.
+  final Set<String> lostUploads = {};
 
   /// What a head was before it was last written.
   final Map<String, RemoteFile> _oldHeads = {};
@@ -72,7 +76,19 @@ class FaultySyncProvider extends MemorySyncProvider {
 
   static bool _isHead(String path) => path.startsWith("heads/");
 
+  static bool _isBlob(String path) => path.startsWith("blobs/");
+
   static bool _isRowFile(String path) => path.startsWith("devices/");
+
+  /// The backend loses a part of an upload for good.
+  bool loseBlobPart() {
+    final paths = blobPaths.toList()..sort();
+    if (paths.isEmpty) return false;
+    final path = paths[_random.nextInt(paths.length)];
+    files.remove(path);
+    lostUploads.add(path.split(".")[1]);
+    return true;
+  }
 
   /// The user deleted the folder and set sync up again.
   void replaceWorkspace(String id) {
@@ -127,12 +143,19 @@ class FaultySyncProvider extends MemorySyncProvider {
     if (full && _random.nextDouble() < 0.7) throw const StorageFullException();
 
     if (_isRowFile(path)) _checkRowFile(path, bytes);
+    if (_isBlob(path)) {
+      final old = files[path];
+      if (old != null && !const ListEquality<int>().equals(old.bytes, bytes)) {
+        throw StateError("$path is written with another content");
+      }
+      _stats.update("parts uploaded", (n) => n + 1, ifAbsent: () => 1);
+    }
     if (_isHead(path)) {
       if (files[path] case final old?) _oldHeads[path] = old;
     }
     final etag = await super.put(path, bytes, onlyIfAbsent: onlyIfAbsent);
     _writtenAt[path] = _now();
-    if (_isHead(path)) await _notePublished(bytes);
+    if (_isHead(path)) await _addPublished(bytes);
 
     // it has arrived, but the answer is lost
     _maybeFail(_isHead(path) ? 0.03 : 0.01);
@@ -151,7 +174,7 @@ class FaultySyncProvider extends MemorySyncProvider {
     }
   }
 
-  Future<void> _notePublished(Uint8List headBytes) async {
+  Future<void> _addPublished(Uint8List headBytes) async {
     final head = decodeHead(headBytes)!;
     for (final file in head.files) {
       final path = FileSyncProvider.filePath(head.device, file.name);

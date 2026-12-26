@@ -11,6 +11,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:sheetopia/data/services/database/blob_registry.dart';
 import 'package:sheetopia/data/services/database/deleted_exercise_categories_table.dart';
 import 'package:sheetopia/data/services/database/deleted_exercises_table.dart';
 import 'package:sheetopia/data/services/database/deleted_practice_records_table.dart';
@@ -89,6 +90,7 @@ class DatabaseDowngradeException implements Exception {
     SyncPeersTable,
     SyncStateTable,
     LocalBlobsTable,
+    BlobRegistryTable,
   ],
 )
 class Database extends _$Database {
@@ -308,6 +310,7 @@ class Database extends _$Database {
               await m.createTable(schema.syncState);
               await customStatement("INSERT INTO _sync_state DEFAULT VALUES");
               await m.createTable(schema.localBlobs);
+              await m.createTable(schema.blobRegistry);
             },
           ),
         ),

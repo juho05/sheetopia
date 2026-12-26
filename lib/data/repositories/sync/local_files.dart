@@ -1,0 +1,188 @@
+/*
+ * Copyright 2025-2026 Julian Hofmann (+ Sheetopia contributors).
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:path/path.dart' as path;
+import 'package:sheetopia/data/services/database/database.dart';
+import 'package:sheetopia/data/services/sync/models/blob_upload.dart';
+import 'package:sheetopia/utils/hash_file.dart';
+
+enum LocalFileState {
+  held,
+
+  /// On the backend but not here yet.
+  downloading,
+
+  /// No device has uploaded it yet.
+  notUploaded,
+
+  /// Uploaded by a newer app version in a way this one cannot read.
+  updateRequired,
+
+  /// Not here and the device is signed out.
+  missing,
+}
+
+class LocalFiles {
+  static const _keepTemporary = Duration(days: 1);
+
+  static final _hashPattern = RegExp(r'^[0-9a-f]{64}$');
+  static final _extensionPattern = RegExp(r'^\.[a-z0-9]+$');
+
+  final Database _db;
+
+  final Directory _directory;
+
+  new(this._db, this._directory);
+
+  /// On the same volume as the files so that they can be moved.
+  Directory get _temporary => Directory(path.join(_directory.path, "tmp"));
+
+  static String hashOf(String reference) => reference.split(".").first;
+
+  File file(String hash) => File(path.join(_directory.path, hash));
+
+  File newTempFile() => File(path.join(_temporary.path, Database.uuid.v4()));
+
+  /// has to run at every launch
+  Future<void> start() async {
+    await _temporary.create(recursive: true);
+    await _db.transaction(() async {
+      final sizes = <String, int>{};
+      await for (final entry in _directory.list()) {
+        final name = path.basename(entry.path);
+        if (entry is! File || !_hashPattern.hasMatch(name)) continue;
+        sizes[name] = await entry.length();
+      }
+
+      final blobs = await _db.managers.localBlobsTable.get();
+      for (final blob in blobs) {
+        final size = sizes.remove(blob.hash);
+        final held = size != null && (blob.size == null || blob.size == size);
+        if (!held && blob.held) {
+          await markMissing(blob.hash);
+        } else if (held && !blob.held) {
+          await _markHeld(blob.hash, size);
+        }
+      }
+      for (final MapEntry(key: hash, value: size) in sizes.entries) {
+        await _markHeld(hash, size);
+      }
+    });
+    await _deleteOldTempFiles();
+  }
+
+  Future<void> _deleteOldTempFiles() async {
+    final before = DateTime.now().subtract(_keepTemporary);
+    await for (final entry in _temporary.list()) {
+      try {
+        if ((await entry.stat()).modified.isBefore(before)) {
+          await entry.delete();
+        }
+      } on FileSystemException {
+        // still open or already gone
+        // the next launch tries again
+      }
+    }
+  }
+
+  /// Stores a copy of [source] and returns the reference for a file column.
+  /// [write] should write the row that uses the file. It runs in the same
+  /// transaction.
+  Future<String> import(
+    File source, {
+    Future<void> Function(String reference)? write,
+  }) async {
+    final extension = await _extensionOf(source);
+    final copy = newTempFile();
+    try {
+      final (:hash, :size) = await hashFile(source.path, copyTo: copy.path);
+      final reference = "$hash$extension";
+      await _db.transaction(() async {
+        await keep(copy, hash, size);
+        await write?.call(reference);
+      });
+      return reference;
+    } finally {
+      if (await copy.exists()) await copy.delete();
+    }
+  }
+
+  static Future<String> _extensionOf(File file) async {
+    final extension = path.extension(file.path).toLowerCase();
+    if (_extensionPattern.hasMatch(extension)) return extension;
+
+    final start = await file.openRead(0, 5).expand((bytes) => bytes).toList();
+    return String.fromCharCodes(start) == "%PDF-" ? ".pdf" : ".bin";
+  }
+
+  /// Moves [temporary] into the folder. [hash] and [size] have to be those of
+  /// its content. Has to run in a transaction.
+  Future<void> keep(File temporary, String hash, int size) async {
+    final target = file(hash);
+    final existing = await target.stat();
+    if (existing.type != FileSystemEntityType.file || existing.size != size) {
+      await temporary.rename(target.path);
+    }
+    await _markHeld(hash, size, used: true);
+  }
+
+  Future<void> _markHeld(String hash, int size, {bool used = false}) {
+    final values = LocalBlobsTableCompanion(
+      size: Value(size),
+      held: const Value(true),
+      failedSince: const Value(null),
+      unusedSince: used ? const Value(null) : const Value.absent(),
+    );
+    return _db
+        .into(_db.localBlobsTable)
+        .insert(
+          values.copyWith(hash: Value(hash)),
+          onConflict: DoUpdate((_) => values),
+        );
+  }
+
+  Future<void> markMissing(String hash) =>
+      (_db.update(
+        _db.localBlobsTable,
+      )..where((t) => t.hash.equals(hash))).write(
+        const LocalBlobsTableCompanion(
+          held: Value(false),
+          upload: Value(null),
+          partsDone: Value(0),
+        ),
+      );
+
+  Stream<LocalFileState> watchState(String reference) => _db
+      .customSelect(
+        "SELECT (SELECT held FROM local_blobs WHERE hash = ?1) AS held, "
+        "(SELECT upload FROM blob_registry WHERE hash = ?1) AS upload, "
+        "(SELECT workspace FROM _sync_state) AS workspace",
+        variables: [Variable.withString(hashOf(reference))],
+        readsFrom: {
+          _db.localBlobsTable,
+          _db.blobRegistryTable,
+          _db.syncStateTable,
+        },
+      )
+      .watchSingle()
+      .map((row) {
+        if (row.readNullable<bool>("held") ?? false) return LocalFileState.held;
+        if (row.readNullable<String>("workspace") == null) {
+          return LocalFileState.missing;
+        }
+        final upload = row.readNullable<String>("upload");
+        if (upload == null) return LocalFileState.notUploaded;
+        return BlobUpload.tryParse(upload) == null
+            ? LocalFileState.updateRequired
+            : LocalFileState.downloading;
+      })
+      .distinct();
+}

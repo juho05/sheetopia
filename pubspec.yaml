@@ -8,6 +8,7 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  crypto: ^3.0.0
   cryptography_plus: ^3.0.0
   dbus_secrets: ^0.1.0
   diacritic: ^0.1.6

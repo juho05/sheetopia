@@ -11,12 +11,17 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:collection/collection.dart';
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sheetopia/data/repositories/sync/file_transfers.dart';
+import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/repositories/sync/stored_rows.dart';
 import 'package:sheetopia/data/repositories/sync/sync_registry.dart';
 import 'package:sheetopia/data/repositories/sync/sync_repository.dart';
 import 'package:sheetopia/data/services/database/database.dart';
+import 'package:sheetopia/data/services/sync/file_sync_provider.dart';
+import 'package:sheetopia/data/services/sync/models/blob_upload.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
 import 'package:sheetopia/data/services/sync/sync_exception.dart';
 import 'package:sheetopia/data/services/sync/sync_lock.dart';
@@ -25,7 +30,7 @@ import 'faulty_sync_provider.dart';
 import 'sync_test_database.dart';
 
 // Random histories on several devices with a faulty backend, then checks that
-// nothing was lost. Not covered yet: files, housekeeping and signing in and out.
+// nothing was lost. Not covered yet: housekeeping and signing in and out.
 // A second engine on the same database shares the connection of the first.
 //
 //   flutter test test/sync/sync_fuzz_test.dart --dart-define=FUZZ_RUNS=500
@@ -41,6 +46,9 @@ const _limits = SyncLimits(
   maxChangeFiles: 3,
   keepChangeFiles: 2,
 );
+const _partBytes = 30;
+
+typedef _Engine = ({SyncRepository repository, FileTransfers transfers});
 
 class _Kill implements Exception {
   const new();
@@ -148,9 +156,14 @@ class _Device {
 
   final _Killer _killer;
   final String _lockPath;
+  final Directory _folder;
   late Database db;
   late StoredRows rows;
-  late SyncRepository repository;
+  late LocalFiles files;
+  late _Engine engine;
+
+  /// The one with a transfer running and no pass next to it.
+  _Engine? _transferring;
 
   new(
     this.world,
@@ -160,7 +173,8 @@ class _Device {
     required this.skew,
     required this.coarse,
   }) : _killer = _Killer(world),
-       _lockPath = "${world.directory.path}/${world.newId()}.lock";
+       _lockPath = "${world.directory.path}/${world.newId()}.lock",
+       _folder = Directory("${world.directory.path}/${world.newId()}");
 
   int now() => world.now ~/ coarse * coarse + skew;
 
@@ -185,20 +199,57 @@ class _Device {
   /// A launch with a new engine, as after a kill.
   Future<void> restart() async {
     rows = _SteppingRows(db, registry, step);
-    repository = _engine();
+    files = LocalFiles(db, _folder);
+    engine = _newEngine();
     await rows.start();
+    await files.start();
+  }
+
+  Future<void> copyFilesFrom(_Device other) async {
+    await _folder.create();
+    await for (final file in other._folder.list()) {
+      if (file is! File) continue;
+      await file.copy("${_folder.path}/${file.uri.pathSegments.last}");
+    }
+  }
+
+  /// A phone that was restored without its files.
+  Future<void> loseFiles() async {
+    await _folder.delete(recursive: true);
+    await restart();
+  }
+
+  Future<void> syncAll({bool launch = false}) async {
+    await engine.repository.sync(launch: launch);
+    await engine.transfers.run();
+    await engine.repository.sync();
   }
 
   /// A new engine next to the ones that are already there.
-  SyncRepository _engine() => SyncRepository(
-    provider: provider,
-    db: db,
-    registry: registry,
-    storedRows: rows,
-    lock: SyncLock(_lockPath),
-    now: () => DateTime.fromMillisecondsSinceEpoch(now(), isUtc: true),
-    limits: _limits,
-  );
+  _Engine _newEngine() {
+    final lock = SyncLock(_lockPath);
+    DateTime time() => DateTime.fromMillisecondsSinceEpoch(now(), isUtc: true);
+    return (
+      repository: SyncRepository(
+        provider: provider,
+        db: db,
+        registry: registry,
+        storedRows: rows,
+        lock: lock,
+        now: time,
+        limits: _limits,
+      ),
+      transfers: FileTransfers(
+        provider: provider,
+        db: db,
+        storedRows: rows,
+        localFiles: files,
+        lock: lock,
+        now: time,
+        maxPartBytes: _partBytes,
+      ),
+    );
+  }
 
   Future<void> run(String sql, [List<Object?> args = const []]) =>
       db.customStatement(sql, args);
@@ -209,6 +260,28 @@ class _Device {
 
   Future<SyncStateTableData> state() =>
       db.select(db.syncStateTable).getSingle();
+
+  Future<Set<String>> usedFiles() async => {
+    for (final row in await db.select(db.syncRowsTable).get()) ...row.files,
+  };
+
+  /// Also checks that the files marked as held are those in the folder.
+  Future<Set<String>> heldFiles() async {
+    final marked = {
+      for (final blob in await db.select(db.localBlobsTable).get())
+        if (blob.held) blob.hash,
+    };
+    final inFolder = <String>{};
+    await for (final file in _folder.list()) {
+      if (file is! File) continue;
+      final hash = file.uri.pathSegments.last;
+      final bytes = await file.readAsBytes();
+      expect(sha256.convert(bytes).toString(), hash, reason: name);
+      inFolder.add(hash);
+    }
+    expect(marked, inFolder, reason: name);
+    return marked;
+  }
 
   Future<File> snapshot() async {
     final file = world.newFile();
@@ -229,11 +302,23 @@ class _Device {
     if (world.chance(0.05)) {
       _killer.armed = false;
       final requests = provider.requests;
-      expect(await _engine().sync(launch: true), false, reason: name);
+      final second = _newEngine();
+      expect(await second.repository.sync(launch: true), false, reason: name);
+      expect(await second.transfers.run(), false, reason: name);
       expect(provider.requests, requests, reason: name);
       await edit();
       _killer.armed = true;
       world.count("second engines during a pass");
+    }
+    if (_transferring case final engine? when world.chance(0.3)) {
+      _transferring = null;
+      try {
+        await engine.repository.sync();
+        world.count("passes during a transfer");
+      } on SyncException {
+        // would not reach the transfer in the app either
+      }
+      _transferring = engine;
     }
   }
 
@@ -241,12 +326,16 @@ class _Device {
   Future<void> session() async {
     var killed = false;
     // The engine from before can still be there and goes on later.
-    final engine = world.chance(0.2) ? _engine() : repository;
+    final engine = world.chance(0.2) ? _newEngine() : this.engine;
     provider.onStep = step;
     _killer.armed = true;
     try {
-      expect(await engine.sync(launch: world.chance(0.1)), true, reason: name);
-      expect(await engine.sync(), true, reason: name);
+      final launch = world.chance(0.1);
+      expect(await engine.repository.sync(launch: launch), true, reason: name);
+      _transferring = engine;
+      expect(await engine.transfers.run(), true, reason: name);
+      _transferring = null;
+      expect(await engine.repository.sync(), true, reason: name);
       world.count("sessions without errors");
     } on _Kill {
       world.count("kills");
@@ -257,10 +346,12 @@ class _Device {
       world.count("failed requests");
     } finally {
       _killer.armed = false;
+      _transferring = null;
       provider.onStep = () async {};
     }
     killed ? await restart() : await rows.capture();
     await expectAppShowsStoredRows(db, registry, reason: name);
+    await heldFiles();
   }
 
   /// One ordinary app action.
@@ -276,23 +367,34 @@ class _Device {
     String text() =>
         world.pick(["", 'ä "quoted" \\ ', "1", "null ", "two\nlines \u2028 "]) +
         world.newId();
-    String file() => "${world.random.nextInt(25)}.pdf";
+
+    /// Writes a row that uses a new file.
+    Future<void> import(String sql, List<Object?> Function(String) args) async {
+      final source = File("${world.directory.path}/import.pdf");
+      await source.writeAsBytes([
+        ...List.filled(world.random.nextInt(3) * _partBytes, 0),
+        world.random.nextInt(25),
+      ]);
+      await files.import(source, write: (file) => run(sql, args(file)));
+      world.count("imports");
+    }
 
     final score = await pick("t_scores");
     final category = await pick("t_categories");
     final exercise = await pick("t_exercises");
     final knowsNew = registry["t_bookmarks"] != null;
 
-    switch (world.random.nextInt(18)) {
+    switch (world.random.nextInt(19)) {
       case 0:
         await run("INSERT INTO t_categories VALUES (?)", [id]);
       case 1:
         await run("INSERT INTO t_exercises VALUES (?)", [id]);
       case 2 || 3:
-        await run(
+        final owner = world.chance(0.3) ? exercise : null;
+        await import(
           "INSERT INTO t_scores(id, title, category, owner, file) "
           "VALUES (?, ?, ?, ?, ?)",
-          [id, text(), category, world.chance(0.3) ? exercise : null, file()],
+          (file) => [id, text(), category, owner, file],
         );
       case 4 || 5 || 6:
         await run("UPDATE t_scores SET title = ? WHERE id = ?", [
@@ -331,6 +433,11 @@ class _Device {
         if (gone.isEmpty) return;
         await run("INSERT INTO $table(id) VALUES (?)", [world.pick(gone)]);
         world.count("rows brought back");
+      case 18:
+        await import(
+          "UPDATE t_scores SET file = ? WHERE id = ?",
+          (file) => [file, score],
+        );
       case 15 when knowsNew:
         await run("UPDATE t_scores SET rating = ? WHERE id = ?", [
           world.pick([null, 0.1, 1.0, 3.25, 7]),
@@ -393,6 +500,7 @@ Future<void> _runHistory(
           SyncStateTableCompanion(
             workspace: Value(provider.workspace),
             device: Value(d.db.newId()),
+            joiningSince: Value(d.now()),
           ),
         );
     devices.add(d);
@@ -409,6 +517,9 @@ Future<void> _runHistory(
         ? world.pick([1, 1, 5, 30, 1000, 60000, _day ~/ 2, _day])
         : 40 * _day;
     provider.full = world.chance(provider.full ? 0.7 : 0.02);
+    if (world.chance(0.02) && provider.loseBlobPart()) {
+      world.count("parts lost by the backend");
+    }
     final d = world.pick(devices);
     final action = world.random.nextDouble();
 
@@ -433,10 +544,14 @@ Future<void> _runHistory(
       // a copied installation, both stay in use
       if (devices.length >= 6) continue;
       final copy = device("C$i", registry: d.registry, skew: d.skew);
+      await copy.copyFilesFrom(d);
       await copy.open(await d.snapshot());
       await copy.run("UPDATE t_scores SET opened = NULL");
       devices.add(copy);
       world.count("installations copied");
+    } else if (action < 0.975) {
+      await d.loseFiles();
+      world.count("folders lost");
     } else if (action < 0.985) {
       if (devices.length <= 2) continue;
       devices.remove(d);
@@ -470,10 +585,10 @@ Future<void> _settleAndCheck(
   FaultySyncProvider provider,
   List<_Device> devices,
 ) async {
-  for (var round = 0; round < 6; round++) {
-    if (round < 4) world.now += 5 * _day;
+  for (var round = 0; round < 8; round++) {
+    if (round < 6) world.now += 5 * _day;
     for (final d in devices) {
-      await d.repository.sync(launch: round < 4);
+      await d.syncAll(launch: round < 6);
     }
   }
 
@@ -482,6 +597,7 @@ Future<void> _settleAndCheck(
         in provider.published.entries)
       "$table $key": jsonEncode(row),
   };
+  final heldAnywhere = {for (final d in devices) ...await d.heldFiles()};
   for (final d in devices) {
     final reason = "${d.name} at the end";
     await expectAppShowsStoredRows(d.db, d.registry, reason: reason);
@@ -503,9 +619,34 @@ Future<void> _settleAndCheck(
       for (final copy in state.archive) ...copy.files,
     }, reason: "$reason: own folder and head differ");
 
+    final used = await d.usedFiles();
+    final held = await d.heldFiles();
+    final listed = {
+      for (final row in await d.db.select(d.db.blobRegistryTable).get())
+        row.hash: BlobUpload.tryParse(row.upload)!,
+    };
+    for (final hash in used) {
+      if (!heldAnywhere.contains(hash)) {
+        world.count("files lost with their only holder");
+        continue;
+      }
+      expect(held, contains(hash), reason: "$reason: not downloaded");
+      expect(listed, contains(hash), reason: "$reason: not listed");
+      // Everybody holds it, so only the monthly check would notice.
+      if (provider.lostUploads.contains(listed[hash]!.id)) continue;
+      expect(
+        provider.files.keys,
+        containsAll([
+          for (final part in listed[hash]!.partsOf(hash))
+            FileSyncProvider.partPath(part),
+        ]),
+        reason: "$reason: listed but not there",
+      );
+    }
+
     final requests = provider.requests;
-    await d.repository.sync();
-    expect(provider.requests, requests + 1, reason: "$reason: not idle");
+    await d.syncAll();
+    expect(provider.requests, requests + 2, reason: "$reason: not idle");
   }
 }
 

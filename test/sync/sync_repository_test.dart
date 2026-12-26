@@ -362,6 +362,7 @@ void main() {
     await a.run("INSERT INTO t_scores(id, title) VALUES ('1', 'one')");
     await provider.putRows("x", "full copy", [_score("2", title: "two")]);
     provider.putDevice("x", ["full copy"]);
+    await a.run("INSERT INTO blob_registry VALUES ('hash', 1, 'up.1.raw')");
     await a.sync();
     provider.workspace = null;
     await provider.deleteHead("a");
@@ -377,6 +378,12 @@ void main() {
     expect(state.workspace, "other");
     expect(state.device, isNot("a"));
     expect(await a.query("SELECT * FROM _sync_peers"), isEmpty);
+    // it lists what the old workspace holds
+    expect(await a.query("SELECT * FROM blob_registry"), isEmpty);
+    expect(
+      await a.query("SELECT * FROM _sync_rows WHERE tbl = 'blob_registry'"),
+      isEmpty,
+    );
     final b = await device("b");
     await b.sync();
     expect(await b.titles(), ["one", "two"]);
@@ -517,7 +524,7 @@ void main() {
       expect(await a.titles(), ["change 1"]);
     });
 
-    test("notes when a head was first seen, also a damaged one", () async {
+    test("stores when a head was first seen, also a damaged one", () async {
       provider.putDevice("x", ["full 1"]);
       await a.sync();
       wait(const Duration(days: 1));

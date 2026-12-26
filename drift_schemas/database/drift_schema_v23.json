@@ -2481,6 +2481,53 @@
     },
     {
       "id": 29,
+      "references": [],
+      "type": "table",
+      "data": {
+        "name": "blob_registry",
+        "was_declared_in_moor": false,
+        "columns": [
+          {
+            "name": "hash",
+            "getter_name": "hash",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "size",
+            "getter_name": "size",
+            "moor_type": "int",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "upload",
+            "getter_name": "upload",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          }
+        ],
+        "is_virtual": false,
+        "without_rowid": false,
+        "constraints": [],
+        "explicit_pk": [
+          "hash"
+        ]
+      }
+    },
+    {
+      "id": 30,
       "references": [
         0
       ],
@@ -2499,7 +2546,7 @@
       }
     },
     {
-      "id": 30,
+      "id": 31,
       "references": [
         0
       ],
@@ -2518,7 +2565,7 @@
       }
     },
     {
-      "id": 31,
+      "id": 32,
       "references": [
         0
       ],
@@ -2537,7 +2584,7 @@
       }
     },
     {
-      "id": 32,
+      "id": 33,
       "references": [
         13
       ],
@@ -2556,7 +2603,7 @@
       }
     },
     {
-      "id": 33,
+      "id": 34,
       "references": [
         14
       ],
@@ -2575,7 +2622,7 @@
       }
     },
     {
-      "id": 34,
+      "id": 35,
       "references": [
         15
       ],
@@ -2594,7 +2641,7 @@
       }
     },
     {
-      "id": 35,
+      "id": 36,
       "references": [
         17
       ],
@@ -2613,7 +2660,7 @@
       }
     },
     {
-      "id": 36,
+      "id": 37,
       "references": [
         17
       ],
@@ -2632,7 +2679,7 @@
       }
     },
     {
-      "id": 37,
+      "id": 38,
       "references": [
         18
       ],
@@ -2651,7 +2698,7 @@
       }
     },
     {
-      "id": 38,
+      "id": 39,
       "references": [
         18
       ],
@@ -2665,7 +2712,7 @@
       }
     },
     {
-      "id": 39,
+      "id": 40,
       "references": [
         18
       ],
@@ -2684,7 +2731,7 @@
       }
     },
     {
-      "id": 40,
+      "id": 41,
       "references": [
         18
       ],
@@ -2703,7 +2750,7 @@
       }
     },
     {
-      "id": 41,
+      "id": 42,
       "references": [
         24
       ],
@@ -2717,7 +2764,7 @@
       }
     },
     {
-      "id": 42,
+      "id": 43,
       "references": [
         24
       ],
@@ -2731,7 +2778,7 @@
       }
     },
     {
-      "id": 43,
+      "id": 44,
       "references": [
         24
       ],
@@ -3004,6 +3051,15 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE TABLE IF NOT EXISTS \"local_blobs\" (\"hash\" TEXT NOT NULL, \"size\" INTEGER NULL, \"held\" INTEGER NOT NULL DEFAULT 0 CHECK (\"held\" IN (0, 1)), \"upload\" TEXT NULL, \"parts_done\" INTEGER NOT NULL DEFAULT 0, \"unused_since\" INTEGER NULL, \"failed_since\" INTEGER NULL, PRIMARY KEY (\"hash\"));"
+        }
+      ]
+    },
+    {
+      "name": "blob_registry",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE TABLE IF NOT EXISTS \"blob_registry\" (\"hash\" TEXT NOT NULL, \"size\" INTEGER NOT NULL, \"upload\" TEXT NOT NULL, PRIMARY KEY (\"hash\"));"
         }
       ]
     },
