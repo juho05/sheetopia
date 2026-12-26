@@ -6,6 +6,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'dart:io';
+
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sheetopia/data/repositories/sync/stored_rows.dart';
@@ -14,6 +16,7 @@ import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/sync/models/stored_row.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
 import 'package:sheetopia/data/services/sync/sync_exception.dart';
+import 'package:sheetopia/data/services/sync/sync_lock.dart';
 
 import 'memory_sync_provider.dart';
 import 'sync_test_database.dart';
@@ -26,7 +29,7 @@ class _Device {
 
   Future<void> run(String sql) => db.customStatement(sql);
 
-  Future<void> sync({bool launch = false}) => repository.sync(launch: launch);
+  Future<bool> sync({bool launch = false}) => repository.sync(launch: launch);
 
   Future<List<List<Object?>>> query(String sql) async => [
     for (final row in await db.customSelect(sql).get())
@@ -59,13 +62,29 @@ void main() {
 
   late MemorySyncProvider provider;
   late DateTime now;
+  late Directory directory;
 
-  setUp(() {
+  setUp(() async {
     provider = MemorySyncProvider();
     now = DateTime.utc(2026);
+    directory = await Directory.systemTemp.createTemp("sync_repository");
+    addTearDown(() => directory.delete(recursive: true));
   });
 
   void wait(Duration duration) => now = now.add(duration);
+
+  /// An engine on [db]. All engines on the same database need the same [lock].
+  _Device engine(Database db, String lock) => _Device(
+    db,
+    SyncRepository(
+      provider: provider,
+      db: db,
+      registry: testRegistry,
+      storedRows: StoredRows(db, testRegistry),
+      lock: SyncLock("${directory.path}/$lock"),
+      now: () => now,
+    ),
+  );
 
   /// [id] is null if signed out.
   Future<_Device> device(String? id) async {
@@ -82,16 +101,7 @@ void main() {
             ),
           );
     }
-    return _Device(
-      db,
-      SyncRepository(
-        provider: provider,
-        db: db,
-        registry: testRegistry,
-        storedRows: StoredRows(db, testRegistry),
-        now: () => now,
-      ),
-    );
+    return engine(db, "$id.lock");
   }
 
   test("two devices end up with the edits of both", () async {
@@ -176,6 +186,49 @@ void main() {
     await a.sync();
     expect((await a.state()).seq, 1);
     expect(provider.takeRequests(), isEmpty);
+  });
+
+  test("a second engine on the same database disturbs no pass", () async {
+    final a = await device("a");
+    final second = engine(a.db, "a.lock");
+    final b = await device("b");
+    await a.run("INSERT INTO t_scores(id, title) VALUES ('1', 'one')");
+    await a.sync();
+
+    var steps = 0;
+    provider.onPublishStep = () async {
+      steps++;
+      if (steps > 2) return; // the second engine publishes, fails below
+      wait(const Duration(minutes: 1));
+      await second.run("UPDATE t_scores SET pinned = $steps");
+      provider.takeRequests();
+      expect(await second.sync(launch: true), false);
+      expect(provider.takeRequests(), isEmpty);
+      expect(await a.query("SELECT * FROM _sync_dirty"), isEmpty);
+    };
+    await a.run("UPDATE t_scores SET title = 'uno'");
+    expect(await a.sync(), true);
+    expect(steps, 2);
+    provider.onPublishStep = () async {};
+
+    // the first one is done, so the second may go on
+    expect(await second.sync(), true);
+    await b.sync();
+    expect(await b.query("SELECT title, pinned FROM t_scores"), [
+      ["uno", 2],
+    ]);
+    final state = await a.state();
+    expect(state.device, "a");
+    expect(provider.files["a"]!.keys, [
+      for (final file in state.files) file.name,
+    ]);
+  });
+
+  test("a failed pass lets a second engine sync", () async {
+    final a = await device("a");
+    provider.failNextPublish = true;
+    await expectLater(a.sync(), throwsA(isA<TemporaryException>()));
+    expect(await engine(a.db, "a.lock").sync(), true);
   });
 
   test("the head is refreshed after a week", () async {

@@ -20,6 +20,7 @@ import 'package:sheetopia/data/services/sync/models/sync_file.dart';
 import 'package:sheetopia/data/services/sync/models/sync_file_content.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
 import 'package:sheetopia/data/services/sync/sync_exception.dart';
+import 'package:sheetopia/data/services/sync/sync_lock.dart';
 import 'package:sheetopia/data/services/sync/sync_provider.dart';
 
 class SyncLimits {
@@ -57,6 +58,7 @@ class SyncRepository {
   final Database _db;
   final SyncRegistry _registry;
   final StoredRows _storedRows;
+  final SyncLock _lock;
   final DateTime Function() _now;
   final SyncLimits _limits;
 
@@ -68,14 +70,17 @@ class SyncRepository {
     required this._db,
     required this._registry,
     required this._storedRows,
+    required this._lock,
     this._now = DateTime.now,
     this._limits = const SyncLimits(),
   });
 
-  /// Runs one pass. Does nothing but capture when signed out.
-  Future<void> sync({bool launch = false}) async {
+  Future<bool> sync({bool launch = false}) async {
     await _storedRows.capture();
+    return _lock.tryRun(() => _runPass(launch: launch));
+  }
 
+  Future<void> _runPass({required bool launch}) async {
     final device = (await _db.managers.syncStateTable.getSingle()).device;
     if (device == null) return;
     _deviceId = device;

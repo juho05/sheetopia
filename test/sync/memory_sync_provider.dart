@@ -32,6 +32,9 @@ class MemorySyncProvider extends SyncProvider {
   bool failNextPublish = false;
   bool loseNextAnswer = false;
 
+  /// Runs during a publish, once before the head is written and once after.
+  Future<void> Function() onPublishStep = () async {};
+
   /// Every request since the last [takeRequests].
   final List<String> _requests = [];
 
@@ -118,7 +121,9 @@ class MemorySyncProvider extends SyncProvider {
     for (final file in files) {
       putFile(head.device, file);
     }
+    await onPublishStep();
     final etag = putHead(head);
+    await onPublishStep();
     if (loseNextAnswer) {
       loseNextAnswer = false;
       throw const TemporaryException();

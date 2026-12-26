@@ -19,13 +19,14 @@ import 'package:sheetopia/data/repositories/sync/sync_repository.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
 import 'package:sheetopia/data/services/sync/sync_exception.dart';
+import 'package:sheetopia/data/services/sync/sync_lock.dart';
 
 import 'faulty_sync_provider.dart';
 import 'sync_test_database.dart';
 
 // Random histories on several devices with a faulty backend, then checks that
-// nothing was lost. Not covered yet: files, housekeeping, signing in and out and
-// a second engine on the same database.
+// nothing was lost. Not covered yet: files, housekeeping and signing in and out.
+// A second engine on the same database shares the connection of the first.
 //
 //   flutter test test/sync/sync_fuzz_test.dart --dart-define=FUZZ_RUNS=500
 //   flutter test test/sync/sync_fuzz_test.dart --dart-define=FUZZ_FIRST=1234 \
@@ -146,6 +147,7 @@ class _Device {
   final int coarse;
 
   final _Killer _killer;
+  final String _lockPath;
   late Database db;
   late StoredRows rows;
   late SyncRepository repository;
@@ -157,7 +159,8 @@ class _Device {
     required this.registry,
     required this.skew,
     required this.coarse,
-  }) : _killer = _Killer(world);
+  }) : _killer = _Killer(world),
+       _lockPath = "${world.directory.path}/${world.newId()}.lock";
 
   int now() => world.now ~/ coarse * coarse + skew;
 
@@ -182,16 +185,20 @@ class _Device {
   /// A launch with a new engine, as after a kill.
   Future<void> restart() async {
     rows = _SteppingRows(db, registry, step);
-    repository = SyncRepository(
-      provider: provider,
-      db: db,
-      registry: registry,
-      storedRows: rows,
-      now: () => DateTime.fromMillisecondsSinceEpoch(now(), isUtc: true),
-      limits: _limits,
-    );
+    repository = _engine();
     await rows.start();
   }
+
+  /// A new engine next to the ones that are already there.
+  SyncRepository _engine() => SyncRepository(
+    provider: provider,
+    db: db,
+    registry: registry,
+    storedRows: rows,
+    lock: SyncLock(_lockPath),
+    now: () => DateTime.fromMillisecondsSinceEpoch(now(), isUtc: true),
+    limits: _limits,
+  );
 
   Future<void> run(String sql, [List<Object?> args = const []]) =>
       db.customStatement(sql, args);
@@ -219,16 +226,27 @@ class _Device {
       _killer.armed = true;
       world.count("edits during a pass");
     }
+    if (world.chance(0.05)) {
+      _killer.armed = false;
+      final requests = provider.requests;
+      expect(await _engine().sync(launch: true), false, reason: name);
+      expect(provider.requests, requests, reason: name);
+      await edit();
+      _killer.armed = true;
+      world.count("second engines during a pass");
+    }
   }
 
   /// The app is open for a while.
   Future<void> session() async {
     var killed = false;
+    // The engine from before can still be there and goes on later.
+    final engine = world.chance(0.2) ? _engine() : repository;
     provider.onStep = step;
     _killer.armed = true;
     try {
-      await repository.sync(launch: world.chance(0.1));
-      await repository.sync();
+      expect(await engine.sync(launch: world.chance(0.1)), true, reason: name);
+      expect(await engine.sync(), true, reason: name);
       world.count("sessions without errors");
     } on _Kill {
       world.count("kills");
