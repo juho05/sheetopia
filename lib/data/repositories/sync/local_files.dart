@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -35,11 +36,13 @@ class LocalFiles {
 
   static const hashLength = 64;
 
-  static final _hashPattern = RegExp(r'^[0-9a-f]{64}$');
-
   final Database _db;
 
   final Directory _directory;
+
+  final StreamController<String> _added = StreamController.broadcast();
+
+  Stream<String> get added => _added.stream;
 
   new(this._db, this._directory);
 
@@ -48,7 +51,12 @@ class LocalFiles {
 
   static String hashOf(String reference) => reference.split(".").first;
 
-  File file(String hash) => File(path.join(_directory.path, hash));
+  File file(String hash) {
+    if (!isFileHash(hash)) {
+      throw ArgumentError.value(hash, "hash", "not the hash of a file");
+    }
+    return File(path.join(_directory.path, hash));
+  }
 
   File newTempFile() => File(path.join(_temporary.path, Database.uuid.v4()));
 
@@ -66,6 +74,14 @@ class LocalFiles {
     };
   }
 
+  Future<Set<String>> heldHashes() async {
+    final blobs = _db.localBlobsTable;
+    final query = _db.selectOnly(blobs)
+      ..addColumns([blobs.hash])
+      ..where(blobs.held);
+    return {for (final row in await query.get()) row.read(blobs.hash)!};
+  }
+
   /// has to run at every launch
   Future<void> start() async {
     await _temporary.create(recursive: true);
@@ -73,7 +89,7 @@ class LocalFiles {
       final sizes = <String, int>{};
       await for (final entry in _directory.list()) {
         final name = path.basename(entry.path);
-        if (entry is! File || !_hashPattern.hasMatch(name)) continue;
+        if (entry is! File || !isFileHash(name)) continue;
         sizes[name] = await entry.length();
       }
 
@@ -142,19 +158,20 @@ class LocalFiles {
     await _markHeld(hash, size, used: true);
   }
 
-  Future<void> _markHeld(String hash, int size, {bool used = false}) {
+  Future<void> _markHeld(String hash, int size, {bool used = false}) async {
     final values = LocalBlobsTableCompanion(
       size: Value(size),
       held: const Value(true),
       failedSince: const Value(null),
       unusedSince: used ? const Value(null) : const Value.absent(),
     );
-    return _db
+    await _db
         .into(_db.localBlobsTable)
         .insert(
           values.copyWith(hash: Value(hash)),
           onConflict: DoUpdate((_) => values),
         );
+    _added.add(hash);
   }
 
   Future<void> markMissing(String hash) =>
@@ -171,7 +188,7 @@ class LocalFiles {
   /// Deletes the file. The file on disk may remain if it cannot be deleted,
   /// e.g. on Windows when it is currently open.
   Future<void> delete(String hash) async {
-    if (!await _tryDelete(file(hash))) return;
+    if (isFileHash(hash) && !await _tryDelete(file(hash))) return;
     await _db.managers.localBlobsTable
         .filter((f) => f.hash.equals(hash))
         .delete();
@@ -184,7 +201,7 @@ class LocalFiles {
     };
     await for (final entry in _directory.list()) {
       final name = path.basename(entry.path);
-      if (entry is! File || !_hashPattern.hasMatch(name)) continue;
+      if (entry is! File || !isFileHash(name)) continue;
       if (!listed.contains(name)) await _tryDelete(entry);
     }
   });

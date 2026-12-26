@@ -21,6 +21,7 @@ import 'package:sheetopia/data/repositories/scores/score_bookmark.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/scores/stroke.dart';
 import 'package:sheetopia/data/repositories/setlists/setlists_repository.dart';
+import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/repositories/sync/local_sync.dart';
 import 'package:sheetopia/data/repositories/sync/shown_changes_listener.dart';
 import 'package:sheetopia/data/services/database/database.dart';
@@ -29,7 +30,6 @@ import 'package:sheetopia/data/services/database/tags_table.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/sync/models/stored_row.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
-import 'package:sheetopia/data/services/thumbnail_service.dart';
 
 import '../test_files.dart';
 
@@ -57,7 +57,6 @@ class _App {
   final LocalSync sync;
   late final scores = ScoresRepository(
     db: db,
-    thumbnailService: ThumbnailService(),
     pdfValidationService: _FakePdfValidationService(),
     localFiles: sync.files,
   );
@@ -323,11 +322,44 @@ void main() {
     expect(await fileChangedAt(other), imported);
   });
 
+  test("a file that arrives is announced", () async {
+    final listener = ShownChangesListener(
+      db: app.db,
+      storedRows: app.sync.storedRows,
+      localFiles: app.sync.files,
+      scoresRepo: app.scores,
+      setlistsRepo: app.setlists,
+      practiceRepo: app.practice,
+    );
+    addTearDown(listener.dispose);
+    final waiting = await importScore("Suite");
+    await importScore("Etude");
+    final hash = LocalFiles.hashOf(
+      (await app.scores.getScore(waiting))!.fileReference,
+    );
+    final content = await app.sync.files.file(hash).readAsBytes();
+    await app.sync.files.delete(hash);
+    expect((await app.scores.getScore(waiting))!.file, isNull);
+    await pumpEventQueue(times: 100);
+
+    final announced = <String>{};
+    final sub = app.scores.updatedScoreIds.skip(1).listen(announced.addAll);
+    addTearDown(sub.cancel);
+    final source = File("${tempDir.path}/found.pdf");
+    await source.writeAsBytes(content);
+    await app.sync.files.import(source, extension: ".pdf");
+    await waitFor(() async => announced.isNotEmpty);
+
+    expect(announced, {waiting});
+    expect((await app.scores.getScore(waiting))!.file, isNotNull);
+  });
+
   test("changes made by sync are announced", () async {
     final other = await _App.start(Directory("${tempDir.path}/b"));
     final listener = ShownChangesListener(
       db: other.db,
       storedRows: other.sync.storedRows,
+      localFiles: other.sync.files,
       scoresRepo: other.scores,
       setlistsRepo: other.setlists,
       practiceRepo: other.practice,

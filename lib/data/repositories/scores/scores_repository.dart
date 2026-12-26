@@ -32,7 +32,6 @@ import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/database/tags_table.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/score_processing/page_margins.dart';
-import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/utils/compare_names.dart';
 import 'package:sheetopia/utils/hash_file.dart';
 
@@ -102,7 +101,6 @@ typedef _NewFile = ({File temporary, String hash, int size, String reference});
 
 class ScoresRepository {
   final Database _db;
-  final ThumbnailService _thumbnailService;
   final PdfValidationService _pdfValidationService;
   final LocalFiles _localFiles;
 
@@ -158,13 +156,8 @@ class ScoresRepository {
 
   Stream<String> get lastOpenedChanged => _lastOpenedChanged.stream;
 
-  final PublishSubject<Set<String>> _processingRequests = PublishSubject();
-
-  Stream<Set<String>> get processingRequests => _processingRequests.stream;
-
   ScoresRepository({
     required this._db,
-    required this._thumbnailService,
     required this._pdfValidationService,
     required this._localFiles,
   });
@@ -1397,7 +1390,6 @@ class ScoresRepository {
         break;
     }
     _updatedScoreIds.add((changed: ids, remoteTriggered: false));
-    _processingRequests.add(ids);
     return getScoresById(ids);
   }
 
@@ -1438,6 +1430,9 @@ class ScoresRepository {
     }
   }
 
+  Stream<LocalFileState> watchFileState(String reference) =>
+      _localFiles.watchState(reference);
+
   Future<void> updateScoreFile(String scoreId, XFile file) async {
     final newFile = await _prepareFile(file);
     try {
@@ -1451,16 +1446,13 @@ class ScoresRepository {
                 fileChangedAt: Value(DateTime.now().toUtc()),
               ),
             );
-        await _db.clearProcessingResult(scoreId);
       });
     } finally {
       await _deleteIfExists(newFile.temporary);
     }
     _waitingForEdit.remove(scoreId);
 
-    await _thumbnailService.invalidateThumbnails([scoreId]);
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
-    _processingRequests.add({scoreId});
   }
 
   Future<List<String>> getInstruments({
@@ -1628,7 +1620,6 @@ class ScoresRepository {
     });
     _forget(scoreIds);
 
-    await _thumbnailService.invalidateThumbnails(scoreIds);
     _updatedScoreIds.add((changed: scoreIds, remoteTriggered: false));
     _deletedScoreIds.add(scoreIds);
     _deletedFrom.add(parents);
@@ -1690,11 +1681,6 @@ class ScoresRepository {
   void remoteChangedScores(Set<String> scoreIds) {
     if (scoreIds.isEmpty) return;
     _updatedScoreIds.add((changed: scoreIds, remoteTriggered: true));
-  }
-
-  void requestProcessing(Set<String> scoreIds) {
-    if (scoreIds.isEmpty) return;
-    _processingRequests.add(scoreIds);
   }
 
   void announceDeletedScores(Set<String> scoreIds) {

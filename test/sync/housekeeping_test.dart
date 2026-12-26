@@ -7,6 +7,7 @@
  */
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
@@ -159,6 +160,31 @@ void main() {
       a = await a.beside();
       expect(await a.held(), {kept});
       expect(await a.column("SELECT hash FROM local_blobs"), [kept]);
+    });
+
+    test("listed under a path delete nothing else", () async {
+      final a = await join();
+      final b = await join();
+      final outside = [
+        File("${a.folder.parent.path}/outside"),
+        File("${a.folder.parent.path}/absolute"),
+      ];
+      for (final file in outside) {
+        await file.writeAsString("content");
+      }
+      for (final hash in ["../outside", outside[1].absolute.path, "x"]) {
+        await b.run(
+          "INSERT INTO blob_registry VALUES ('$hash', 1, 'up.1.raw')",
+        );
+      }
+
+      await settle([b, a], rounds: 6, step: const Duration(days: 1));
+
+      for (final file in outside) {
+        expect(await file.exists(), isTrue, reason: file.path);
+      }
+      expect(await a.listed(), isEmpty);
+      expect(await a.column("SELECT hash FROM local_blobs"), isEmpty);
     });
 
     test("marked with a wrong clock are not kept until then", () async {

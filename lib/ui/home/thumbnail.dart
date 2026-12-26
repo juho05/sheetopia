@@ -49,12 +49,7 @@ class _ThumbnailState extends State<Thumbnail> {
   @override
   void didUpdateWidget(covariant Thumbnail oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_viewModel.image != null &&
-        oldWidget.score.fileReference != widget.score.fileReference) {
-      FileImage(_viewModel.image!).evict();
-    }
-    if (oldWidget.score.id != widget.score.id ||
-        (oldWidget.score.file == null) != (widget.score.file == null) ||
+    if ((oldWidget.score.file == null) != (widget.score.file == null) ||
         oldWidget.score.fileReference != widget.score.fileReference) {
       _viewModel.update(
         score: widget.score,
@@ -91,9 +86,16 @@ class _ThumbnailState extends State<Thumbnail> {
             height: widget.height.toDouble(),
             child: image != null
                 ? Image.file(image, fit: BoxFit.cover)
-                : widget.score.file != null && !widget.score.fileType.isKnown
-                ? const Center(child: Icon(Symbols.help, color: Colors.black54))
-                : null,
+                : widget.score.playable
+                ? null
+                : Center(
+                    child: Icon(
+                      widget.score.file == null
+                          ? Symbols.scan_delete
+                          : Symbols.help,
+                      color: Colors.black54,
+                    ),
+                  ),
           );
         },
       ),

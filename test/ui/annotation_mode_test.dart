@@ -16,7 +16,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
-import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/annotate/annotate_viewmodel.dart';
 import 'package:sheetopia/ui/annotate/annotation_surface.dart';
 import 'package:sheetopia/ui/score/annotation_mode.dart';
@@ -73,7 +72,6 @@ void main() {
       db = Database(NativeDatabase.memory());
       final repo = ScoresRepository(
         db: db,
-        thumbnailService: ThumbnailService(),
         pdfValidationService: const PdfValidationService(),
         localFiles: testLocalFiles(db),
       );

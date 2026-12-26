@@ -28,6 +28,7 @@ import 'package:sheetopia/ui/score/chrome/page_sheet.dart';
 import 'package:sheetopia/ui/score/chrome/play_session.dart';
 import 'package:sheetopia/ui/score/chrome/sequence_bubble.dart';
 import 'package:sheetopia/ui/score/chrome/view_options_dialog.dart';
+import 'package:sheetopia/ui/score/missing_file_view.dart';
 import 'package:sheetopia/ui/score/pdf_view.dart';
 import 'package:sheetopia/ui/score/score_sequence.dart';
 import 'package:sheetopia/ui/score/score_viewmodel.dart';
@@ -344,10 +345,12 @@ class _ScoreViewerState extends State<_ScoreViewer>
                       Expanded(
                         child: Stack(
                           children: [
-                            if (_viewModel.file == null)
+                            if (_viewModel.score == null)
                               const Center(
                                 child: CircularProgressIndicator.adaptive(),
-                              ),
+                              )
+                            else if (_viewModel.file == null)
+                              MissingFileView(score: _viewModel.score!),
                             if (_viewModel.file != null)
                               switch (_viewModel.fileType!) {
                                 FileType.pdf => PdfView(

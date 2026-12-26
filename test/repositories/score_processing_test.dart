@@ -27,7 +27,6 @@ import 'package:sheetopia/data/services/score_processing/background_color.dart';
 import 'package:sheetopia/data/services/score_processing/page_margins.dart';
 import 'package:sheetopia/data/services/score_processing/score_processing_service.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
-import 'package:sheetopia/data/services/thumbnail_service.dart';
 
 import '../test_files.dart';
 
@@ -243,7 +242,6 @@ void main() {
       db = Database(NativeDatabase.memory());
       scoresRepo = ScoresRepository(
         db: db,
-        thumbnailService: ThumbnailService(),
         pdfValidationService: _FakePdfValidationService(),
         localFiles: testLocalFiles(db, tempDir),
       );
@@ -308,6 +306,36 @@ void main() {
       expect((await row("a")).processingVersion, currentProcessingVersion);
     });
 
+    test("scores with the same file are processed once", () async {
+      await insertScore("a");
+      final reference = testReference("a");
+      for (final id in ["b", "c"]) {
+        await db.managers.scoresTable.create(
+          (o) => o(id: id, title: id, file: reference),
+        );
+      }
+
+      await start().process();
+
+      expect(service.processed, ["a"]);
+      for (final id in ["a", "b", "c"]) {
+        expect((await row(id)).processingVersion, currentProcessingVersion);
+      }
+    });
+
+    test("only another file resets the processing result", () async {
+      await insertScore("a", processingVersion: currentProcessingVersion);
+      Future<void> setFile(String reference) => db.managers.scoresTable
+          .filter((f) => f.id("a"))
+          .update((o) => o(file: Value(reference)));
+
+      await setFile(testReference("a"));
+      expect((await row("a")).processingVersion, currentProcessingVersion);
+
+      await setFile(testReference("other"));
+      expect((await row("a")).processingVersion, isNull);
+    });
+
     test("failures are retried once the file changes", () async {
       await insertScore("broken");
       service.failing.add("broken");
@@ -347,15 +375,38 @@ void main() {
       expect(localChanges, isEmpty);
     });
 
-    test("processing requests start a run", () async {
-      await start().process();
-      await insertScore("synced");
+    test("a run starts when a file can be processed", () async {
+      Future<void> waitForResult(String id) async {
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        while ((await row(id)).processingVersion == null) {
+          if (DateTime.now().isAfter(deadline)) fail("$id was not processed");
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+      }
 
-      scoresRepo.requestProcessing({"synced"});
+      await insertScore("broken");
+      await insertScore("before");
+      service.failing.add("broken");
+      start();
+      await waitForResult("before");
+
+      await insertScore("added");
+      await waitForResult("added");
+
+      await insertScore("remote", fileDownloaded: false);
       await pumpEventQueue();
-      await processing!.process();
+      expect((await row("remote")).processingVersion, isNull);
+      await holdTestFile(db, testReference("remote"));
+      await waitForResult("remote");
 
-      expect(service.processed, ["synced"]);
+      await processing!.process();
+      expect(service.processed.toSet(), {
+        "broken",
+        "before",
+        "added",
+        "remote",
+      });
+      expect(service.processed, hasLength(4));
     });
 
     test("changing the file resets the processing result", () async {

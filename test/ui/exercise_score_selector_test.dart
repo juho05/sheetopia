@@ -122,7 +122,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byIcon(Symbols.help), findsOneWidget);
-    expect(find.byIcon(Symbols.cloud_off), findsNothing);
+    expect(find.byIcon(Symbols.scan_delete), findsNothing);
 
     await tester.tap(find.text("Second"));
     await tester.pumpAndSettle();

@@ -21,10 +21,10 @@ class ScoreProcessingRepository {
   final ScoresRepository _scoresRepo;
   final ScoreProcessingService _service;
 
-  final List<StreamSubscription> _subscriptions = [];
+  late final StreamSubscription _unprocessed;
 
-  // file versions that failed in this session, retried once the file changes
-  final Map<String, String> _failed = {};
+  // references of the files that failed in this session
+  final Set<String> _failed = {};
 
   Future<void>? _run;
   bool _rerun = false;
@@ -35,16 +35,18 @@ class ScoreProcessingRepository {
     required this._scoresRepo,
     required this._service,
   }) {
-    _subscriptions.add(_scoresRepo.processingRequests.listen((_) => process()));
-    process();
+    _unprocessed = _unprocessedFiles().watchSingleOrNull().listen(
+      (file) {
+        if (file != null) process();
+      },
+      onError: (Object e, StackTrace st) =>
+          Log.error("Failed to look for unprocessed scores", e: e, st: st),
+    );
   }
 
   void dispose() {
     _disposed = true;
-    for (final subscription in _subscriptions) {
-      subscription.cancel();
-    }
-    _subscriptions.clear();
+    _unprocessed.cancel();
     _service.stop();
   }
 
@@ -56,32 +58,34 @@ class ScoreProcessingRepository {
       _rerun = true;
       return run;
     }
-    return _run = _processAll().whenComplete(() => _run = null);
+    return _run = _processAll();
   }
 
   Future<void> _processAll() async {
     try {
       do {
         _rerun = false;
-        await _forgetChangedFailures();
         while (!_disposed) {
-          final next = await _nextUnprocessed();
+          final next = await _unprocessedFiles(except: _failed)
+              .getSingleOrNull();
           if (next == null) break;
-          await _processScore(next.id, next.file);
+          await _processFile(next);
         }
       } while (_rerun && !_disposed);
     } catch (e, st) {
       Log.error("Score processing failed", e: e, st: st);
     } finally {
       _service.stop();
+      _run = null;
     }
   }
 
-  Future<({String id, String file})?> _nextUnprocessed() async {
+  /// The file to process next, if any.
+  Selectable<String> _unprocessedFiles({Set<String> except = const {}}) {
     final s = _db.scoresTable;
     final blobs = _db.localBlobsTable;
     final q = _db.selectOnly(s)
-      ..addColumns([s.id, s.file])
+      ..addColumns([s.file])
       ..where(
         s.file.like("%${fileTypeExtension(FileType.pdf)}") &
             s.file
@@ -98,13 +102,11 @@ class ScoreProcessingRepository {
       )
       ..orderBy([OrderingTerm.desc(s.recentTime), OrderingTerm.asc(s.id)])
       ..limit(1);
-    if (_failed.isNotEmpty) q.where(s.id.isNotIn(_failed.keys));
-    final row = await q.getSingleOrNull();
-    if (row == null) return null;
-    return (id: row.read(s.id)!, file: row.read(s.file)!);
+    if (except.isNotEmpty) q.where(s.file.isNotIn(except));
+    return q.map((row) => row.read(s.file)!);
   }
 
-  Future<void> _processScore(String id, String reference) async {
+  Future<void> _processFile(String reference) async {
     final stopwatch = Stopwatch()..start();
     final ScoreProcessingResult result;
     try {
@@ -112,53 +114,30 @@ class ScoreProcessingRepository {
       result = await _service.processPdf(files[reference]!.path);
     } catch (e, st) {
       if (_disposed) return;
-      Log.error("Failed to process file of score $id", e: e, st: st);
-      _failed[id] = reference;
+      Log.error("Failed to process $reference", e: e, st: st);
+      _failed.add(reference);
       return;
     }
 
-    final saved = await _db.transaction(() async {
-      final current =
-          await (_db.selectOnly(_db.scoresTable)
-                ..addColumns([_db.scoresTable.file])
-                ..where(_db.scoresTable.id.equals(id)))
-              .map((row) => row.read(_db.scoresTable.file))
-              .getSingleOrNull();
-      if (current != reference) return false;
-      await _db.managers.scoresTable
-          .filter((f) => f.id(id))
-          .update(
-            (o) => o(
-              processingVersion: const Value(currentProcessingVersion),
-              backgroundColor: Value(result.backgroundColor),
-              marginLeft: Value(result.margins?.left),
-              marginTop: Value(result.margins?.top),
-              marginRight: Value(result.margins?.right),
-              marginBottom: Value(result.margins?.bottom),
-            ),
-          );
-      return true;
-    });
+    final saved =
+        await (_db.update(
+          _db.scoresTable,
+        )..where((t) => t.file.equals(reference))).write(
+          ScoresTableCompanion(
+            processingVersion: const Value(currentProcessingVersion),
+            backgroundColor: Value(result.backgroundColor),
+            marginLeft: Value(result.margins?.left),
+            marginTop: Value(result.margins?.top),
+            marginRight: Value(result.margins?.right),
+            marginBottom: Value(result.margins?.bottom),
+          ),
+        );
     final color = result.backgroundColor?.toRadixString(16).padLeft(8, "0");
     Log.debug(
-      "Processed score $id (${result.pageCount} pages, background "
+      "Processed $reference (${result.pageCount} pages, background "
       "${color ?? "none"}, margins ${result.margins ?? "none"}) in "
       "${stopwatch.elapsedMilliseconds} ms"
-      "${saved ? "" : ", discarded because the file changed"}",
+      "${saved > 0 ? "" : ", no longer used"}",
     );
-  }
-
-  Future<void> _forgetChangedFailures() async {
-    if (_failed.isEmpty) return;
-    final rows =
-        await (_db.selectOnly(_db.scoresTable)
-              ..addColumns([_db.scoresTable.id, _db.scoresTable.file])
-              ..where(_db.scoresTable.id.isIn(_failed.keys)))
-            .get();
-    final current = {
-      for (final row in rows)
-        row.read(_db.scoresTable.id)!: row.read(_db.scoresTable.file),
-    };
-    _failed.removeWhere((id, reference) => current[id] != reference);
   }
 }

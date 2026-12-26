@@ -16,6 +16,10 @@ typedef FileDigest = ({String hash, int size});
 
 const _chunkBytes = 1000 * 1000;
 
+final _fileHash = RegExp(r'^[0-9a-f]{64}$');
+
+bool isFileHash(String hash) => _fileHash.hasMatch(hash);
+
 Future<FileDigest> hashFile(String path, {String? copyTo}) =>
     Isolate.run(() => _hashFile(path, copyTo));
 

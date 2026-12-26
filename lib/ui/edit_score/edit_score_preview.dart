@@ -21,6 +21,7 @@ import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/ui/annotate/annotation_painter.dart';
 import 'package:sheetopia/ui/common/toast.dart';
 import 'package:sheetopia/ui/edit_score/edit_score_viewmodel.dart';
+import 'package:sheetopia/ui/score/missing_file_view.dart';
 import 'package:sheetopia/ui/score/unsupported_file_view.dart';
 
 class EditScorePreview extends StatefulWidget {
@@ -149,28 +150,33 @@ class _EditScorePreviewState extends State<EditScorePreview> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.score.file == null || _documentReleased) {
+    if (_documentReleased) {
       return const Center(child: CircularProgressIndicator.adaptive());
     }
     return Stack(
       children: [
-        switch (widget.score.fileType) {
-          FileType.pdf => PdfViewer(
-            pdfRef!,
-            params: PdfViewerParams(
-              interactionDelegateProvider:
-                  const PdfViewerScrollInteractionDelegateProviderPhysics(),
-              scrollPhysics: const ClampingScrollPhysics(),
-              scrollByMouseWheel: 1,
-              scaleByPointerScale: 0.8,
-              pagePaintCallbacks: [_paintPage],
+        if (widget.score.file == null)
+          MissingFileView(score: widget.score)
+        else
+          switch (widget.score.fileType) {
+            FileType.pdf => PdfViewer(
+              pdfRef!,
+              params: PdfViewerParams(
+                interactionDelegateProvider:
+                    const PdfViewerScrollInteractionDelegateProviderPhysics(),
+                scrollPhysics: const ClampingScrollPhysics(),
+                scrollByMouseWheel: 1,
+                scaleByPointerScale: 0.8,
+                pagePaintCallbacks: [_paintPage],
+              ),
             ),
-          ),
-          _ => UnsupportedFileView(fileType: widget.score.fileType),
-        },
+            _ => UnsupportedFileView(fileType: widget.score.fileType),
+          },
         Consumer<EditScoreViewModel>(
           builder: (context, viewModel, _) {
-            if (viewModel.isImport) return const SizedBox.shrink();
+            if (viewModel.isImport || widget.score.file == null) {
+              return const SizedBox.shrink();
+            }
             return Align(
               alignment: Alignment.topRight,
               child: Builder(

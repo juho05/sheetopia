@@ -82,12 +82,14 @@ Future<List<SingleChildWidget>> createProviders({
             .appearanceSettings,
       ),
     ),
-    Provider(create: (context) => ThumbnailService()),
+    Provider(
+      create: (context) =>
+          ThumbnailService()..deleteUnused(localSync.files.heldHashes),
+    ),
     Provider(create: (context) => const PdfValidationService()),
     Provider(
       create: (context) => ScoresRepository(
         db: context.read(),
-        thumbnailService: context.read(),
         pdfValidationService: context.read(),
         localFiles: localSync.files,
       ),
@@ -105,6 +107,7 @@ Future<List<SingleChildWidget>> createProviders({
       create: (context) => ShownChangesListener(
         db: context.read(),
         storedRows: localSync.storedRows,
+        localFiles: localSync.files,
         scoresRepo: context.read(),
         setlistsRepo: context.read(),
         practiceRepo: context.read(),

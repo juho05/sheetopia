@@ -311,10 +311,22 @@ class Database extends _$Database {
       await customStatement("PRAGMA journal_mode = WAL");
       // migration tests stop at older versions
       if (details.versionNow != schemaVersion) return;
+      await _createProcessingTrigger();
       syncRegistry = await SyncRegistry.load(this, syncTables);
       await syncRegistry.createTriggers(this);
     },
   );
+
+  Future<void> _createProcessingTrigger() => transaction(() async {
+    await customStatement("DROP TRIGGER IF EXISTS scores_reset_processing");
+    await customStatement(
+      "CREATE TRIGGER scores_reset_processing AFTER UPDATE OF file ON scores "
+      "WHEN OLD.file <> NEW.file BEGIN "
+      "UPDATE scores SET processing_version = NULL, background_color = NULL, "
+      "margin_left = NULL, margin_top = NULL, margin_right = NULL, "
+      "margin_bottom = NULL WHERE id = NEW.id; END",
+    );
+  });
 
   Future<void> _checkForeignKeys() async {
     final violations = await customSelect("PRAGMA foreign_key_check").get();
@@ -339,21 +351,6 @@ class Database extends _$Database {
 
   static void _setUpConnection(CommonDatabase raw) =>
       raw.execute("PRAGMA busy_timeout = 5000");
-
-  Future<void> clearProcessingResult(String scoreId) {
-    return managers.scoresTable
-        .filter((f) => f.id(scoreId))
-        .update(
-          (o) => o(
-            processingVersion: const Value(null),
-            backgroundColor: const Value(null),
-            marginLeft: const Value(null),
-            marginTop: const Value(null),
-            marginRight: const Value(null),
-            marginBottom: const Value(null),
-          ),
-        );
-  }
 
   static const Uuid uuid = Uuid();
 

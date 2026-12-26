@@ -14,9 +14,10 @@ import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
+import 'package:sheetopia/data/repositories/logger/log.dart';
 import 'package:sheetopia/data/repositories/scores/score.dart';
+import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
-import 'package:sheetopia/utils/id_path.dart';
 
 class ThumbnailService {
   static const int _maxCachedPaths = 2000;
@@ -26,13 +27,19 @@ class ThumbnailService {
   final Map<String, String> _pathCache = {};
   Directory? _cacheDir;
 
-  Future<void> invalidateThumbnails(Iterable<String> scoreIds) async {
-    for (final scoreId in scoreIds) {
-      _pathCache.removeWhere((key, _) => key.startsWith("$scoreId/"));
-      try {
-        final dir = await _scoreDir(scoreId);
+  /// Deletes the thumbnails of files that are no longer on this device.
+  Future<void> deleteUnused(Future<Set<String>> Function() heldHashes) async {
+    try {
+      final cacheDir = await _thumbnailsDir();
+      if (!await cacheDir.exists()) return;
+      final dirs = await cacheDir.list().toList();
+      final held = await heldHashes();
+      for (final dir in dirs) {
+        if (held.contains(path.basename(dir.path))) continue;
         await dir.delete(recursive: true);
-      } catch (_) {}
+      }
+    } on FileSystemException catch (e, st) {
+      Log.warn("Failed to delete unused thumbnails", e: e, st: st);
     }
   }
 
@@ -43,7 +50,7 @@ class ThumbnailService {
     required int height,
   }) {
     if (score.file == null) return null;
-    return _pathCache[_cacheKey(score.id, width: width, height: height)];
+    return _pathCache[_cacheKey(_hashOf(score), width: width, height: height)];
   }
 
   Future<String?> getThumbnail(
@@ -53,11 +60,12 @@ class ThumbnailService {
   }) async {
     if (score.file == null) return null;
     if (!score.fileType.isKnown) return null;
-    final key = _cacheKey(score.id, width: width, height: height);
+    final hash = _hashOf(score);
+    final key = _cacheKey(hash, width: width, height: height);
     final cached = _pathCache[key];
     if (cached != null) return cached;
 
-    final path = await _thumbnailPath(score.id, width: width, height: height);
+    final path = await _thumbnailPath(hash, width: width, height: height);
     if (await File(path).exists()) {
       _cachePath(key, path);
       return path;
@@ -74,8 +82,10 @@ class ThumbnailService {
     return generated;
   }
 
-  String _cacheKey(String scoreId, {required int width, required int height}) =>
-      "$scoreId/${width}x$height";
+  static String _hashOf(Score score) => LocalFiles.hashOf(score.fileReference);
+
+  String _cacheKey(String hash, {required int width, required int height}) =>
+      "$hash/${width}x$height";
 
   void _cachePath(String key, String path) {
     if (_pathCache.length >= _maxCachedPaths) {
@@ -113,7 +123,7 @@ class ThumbnailService {
       if (pdfImage == null) return null;
 
       final path = await _thumbnailPath(
-        score.id,
+        _hashOf(score),
         width: width,
         height: height,
         create: true,
@@ -146,23 +156,18 @@ class ThumbnailService {
     }
   }
 
-  Future<Directory> _scoreDir(String scoreId) async {
-    final cacheDir = _cacheDir ??= Directory(
-      path.join((await getApplicationCacheDirectory()).path, "thumbnails"),
-    );
-    return Directory(idPath(cacheDir.path, scoreId));
-  }
+  Future<Directory> _thumbnailsDir() async => _cacheDir ??= Directory(
+    path.join((await getApplicationCacheDirectory()).path, "thumbnails"),
+  );
 
   Future<String> _thumbnailPath(
-    String scoreId, {
+    String hash, {
     required int width,
     required int height,
     bool create = false,
   }) async {
-    final scoreDir = await _scoreDir(scoreId);
-    if (create && !await scoreDir.exists()) {
-      await scoreDir.create(recursive: true);
-    }
-    return path.join(scoreDir.path, "${width}x$height.jpg");
+    final dir = Directory(path.join((await _thumbnailsDir()).path, hash));
+    if (create) await dir.create(recursive: true);
+    return path.join(dir.path, "${width}x$height.jpg");
   }
 }

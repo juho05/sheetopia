@@ -24,7 +24,6 @@ import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
-import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/score/pdf_view.dart';
 import 'package:sheetopia/ui/score/score_page.dart';
 import 'package:sheetopia/ui/score/unsupported_file_view.dart';
@@ -119,7 +118,6 @@ void main() {
     localFiles = testLocalFiles(db, tempDir);
     scoresRepo = ScoresRepository(
       db: db,
-      thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
       localFiles: localFiles,
     );
@@ -134,7 +132,11 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
-  Future<void> insertScore(String id, FileType fileType) async {
+  Future<void> insertScore(
+    String id,
+    FileType fileType, {
+    bool held = true,
+  }) async {
     await db.managers.scoresTable.create(
       (o) => o(
         id: id,
@@ -143,6 +145,7 @@ void main() {
         file: testReference(id, fileType),
       ),
     );
+    if (!held) return;
     await holdTestFile(db, testReference(id, fileType));
     final file = localFiles.file(
       LocalFiles.hashOf(testReference(id, fileType)),
@@ -162,13 +165,14 @@ void main() {
   Future<void> pumpScore(
     WidgetTester tester,
     String id,
-    FileType fileType,
-  ) async {
+    FileType fileType, {
+    bool held = true,
+  }) async {
     late MidiRepository midi;
     // the database and the score directory are real IO, which the fake clock
     // of a widget test never lets finish
     await tester.runAsync(() async {
-      await insertScore(id, fileType);
+      await insertScore(id, fileType, held: held);
       midi = MidiRepository(keyValue: KeyValueRepository(database: db));
       await Future<void>.delayed(const Duration(milliseconds: 200));
     });
@@ -197,5 +201,34 @@ void main() {
       findsOneWidget,
     );
     expect(find.text("File type: from-the-future"), findsOneWidget);
+  });
+
+  testWidgets("a missing file can be selected again", (tester) async {
+    await pumpScore(tester, "a", FileType.pdf, held: false);
+    await settle(tester);
+
+    expect(find.byType(PdfView), findsNothing);
+    expect(find.text("The file of this score is missing."), findsOneWidget);
+    expect(find.text("Select file"), findsOneWidget);
+
+    // drift closes its stream queries with a timer
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets("a signed in device waits for the file", (tester) async {
+    await tester.runAsync(
+      () => db.customStatement("UPDATE _sync_state SET workspace = 'w'"),
+    );
+    await pumpScore(tester, "a", FileType.pdf, held: false);
+    await settle(tester);
+
+    expect(
+      find.text("Waiting for another device to upload this file."),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
   });
 }

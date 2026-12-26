@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
@@ -13,12 +14,14 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:provider/provider.dart';
+import 'package:sheetopia/data/repositories/scores/score.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/ui/annotate/annotate_viewmodel.dart';
 import 'package:sheetopia/ui/annotate/annotation_surface.dart';
 import 'package:sheetopia/ui/annotate/annotation_toolbar.dart';
 import 'package:sheetopia/ui/annotate/pan_zoom_overlay.dart';
 import 'package:sheetopia/ui/common/overlay_icon_button.dart';
+import 'package:sheetopia/ui/score/missing_file_view.dart';
 
 class AnnotatePage extends StatefulWidget {
   final String scoreId;
@@ -51,6 +54,10 @@ class _AnnotatePageState extends State<AnnotatePage> {
 
   PdfDocumentRefFile? _pdfRef;
 
+  Score? _score;
+
+  StreamSubscription? _updatesSub;
+
   @override
   void initState() {
     super.initState();
@@ -68,6 +75,11 @@ class _AnnotatePageState extends State<AnnotatePage> {
       return rect.width <= 0 ? null : rect.height / rect.width;
     };
     _loadFile();
+    _updatesSub = context
+        .read<ScoresRepository>()
+        .updatedScoreIds
+        .where((ids) => _pdfRef == null && ids.contains(widget.scoreId))
+        .listen((_) => _loadFile());
   }
 
   void _paste() {
@@ -79,9 +91,10 @@ class _AnnotatePageState extends State<AnnotatePage> {
     final score = await context.read<ScoresRepository>().getScore(
       widget.scoreId,
     );
-    if (!mounted) return;
+    if (!mounted || _pdfRef != null) return;
     final file = score?.file;
     setState(() {
+      _score = score;
       _pdfRef = file == null
           ? null
           : PdfDocumentRefFile(file.path, autoDispose: true);
@@ -90,6 +103,7 @@ class _AnnotatePageState extends State<AnnotatePage> {
 
   @override
   void dispose() {
+    _updatesSub?.cancel();
     _viewModel.dispose();
     super.dispose();
   }
@@ -125,7 +139,9 @@ class _AnnotatePageState extends State<AnnotatePage> {
               body: SafeArea(
                 child: Stack(
                   children: [
-                    if (_pdfRef == null)
+                    if (_pdfRef == null && _score != null)
+                      MissingFileView(score: _score!)
+                    else if (_pdfRef == null)
                       const Center(child: CircularProgressIndicator.adaptive())
                     else
                       PdfViewer(

@@ -357,7 +357,10 @@ void main() {
       await db.customStatement("INSERT INTO t_scores(id) VALUES ('s')");
       expect(await takeDirty(), isEmpty);
       final left = await db
-          .customSelect("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+          .customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+            "AND tbl_name LIKE 't_%'",
+          )
           .get();
       expect(left.map((row) => row.read<String>("name")), ["other"]);
     });

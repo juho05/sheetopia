@@ -104,7 +104,7 @@ class _SetlistPlayPageState extends State<SetlistPlayPage> {
                 Text(
                   navigation.length == 0
                       ? "This setlist is empty."
-                      : "None of these scores are downloaded yet.",
+                      : "None of these scores are on this device.",
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyLarge?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,

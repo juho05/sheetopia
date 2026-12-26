@@ -95,13 +95,13 @@ class ExerciseCard extends StatelessWidget {
                         spacing: 8,
                         children: [
                           Icon(
-                            Symbols.cloud_off,
+                            Symbols.scan_delete,
                             size: 18,
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                           Flexible(
                             child: Text(
-                              "None of these scores are downloaded yet.",
+                              "None of these scores are on this device.",
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),

@@ -56,7 +56,6 @@ void main() {
     await db.customStatement("PRAGMA foreign_keys = ON");
     repo = ScoresRepository(
       db: db,
-      thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
       localFiles: testLocalFiles(db),
     );

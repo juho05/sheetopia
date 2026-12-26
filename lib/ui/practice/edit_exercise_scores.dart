@@ -423,13 +423,13 @@ class _ScoreFileMenu extends StatelessWidget {
       child: MenuButton(
         tooltip: "Score file actions",
         options: [
-          if (mobile)
+          if (mobile && score.file != null)
             ContextMenuOption(
               icon: Symbols.share,
               title: "Share",
               onSelected: (_) => _share(context),
             ),
-          if (!Platform.isIOS)
+          if (!Platform.isIOS && score.file != null)
             ContextMenuOption(
               icon: Symbols.save_alt,
               title: "Export",

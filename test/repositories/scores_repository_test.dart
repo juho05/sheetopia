@@ -28,7 +28,6 @@ import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/database/tags_table.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
-import 'package:sheetopia/data/services/thumbnail_service.dart';
 
 import '../test_files.dart';
 
@@ -105,7 +104,6 @@ void main() {
     await localFiles.start();
     repo = ScoresRepository(
       db: db,
-      thumbnailService: ThumbnailService(),
       pdfValidationService: _FakePdfValidationService(),
       localFiles: localFiles,
     );

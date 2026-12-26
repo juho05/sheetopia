@@ -59,6 +59,8 @@ class ScoreViewModel extends ChangeNotifier {
 
   Score? _score;
 
+  Score? get score => _score;
+
   File? get file => _score?.file;
 
   FileType? get fileType => _score?.fileType;

@@ -12,6 +12,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sheetopia/data/services/sync/file_sync_provider.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
 import 'package:sheetopia/data/services/sync/sync_codec.dart';
 import 'package:sheetopia/data/services/sync/sync_exception.dart';
@@ -42,6 +43,19 @@ class _FullProvider extends MemorySyncProvider {
     if (failDelete) throw const TemporaryException();
     return super.delete(path);
   }
+}
+
+class _RecordingProvider extends MemorySyncProvider {
+  final List<String> paths = [];
+
+  @override
+  Future<RemoteFile?> get(String path, {bool skipCache = false}) async {
+    paths.add(path);
+    return null;
+  }
+
+  @override
+  Future<void> delete(String path) async => paths.add(path);
 }
 
 void main() {
@@ -135,6 +149,26 @@ void main() {
         throwsA(isA<StorageFullException>()),
       );
     });
+  });
+
+  test("names from other devices cannot leave their folder", () async {
+    final provider = _RecordingProvider();
+    final valid = (hash: "a" * 64, uploadId: "up", index: 0);
+    final parts = [
+      (hash: "../../${"a" * 58}", uploadId: "up", index: 0),
+      (hash: "a", uploadId: "up", index: 0),
+      (hash: "a" * 64, uploadId: "../up", index: 0),
+    ];
+
+    for (final name in ["../x", "..", "a/b", r"a\b", "/x", ""]) {
+      expect(await provider.readFile("device", name), isNull);
+    }
+    for (final part in parts) {
+      expect(await provider.readBlobPart(part), isNull);
+    }
+    await provider.deleteBlobParts([...parts, valid]);
+
+    expect(provider.paths, [FileSyncProvider.partPath(valid)]);
   });
 
   test("a publish that failed otherwise deletes nothing", () async {

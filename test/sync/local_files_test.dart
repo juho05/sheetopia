@@ -54,6 +54,13 @@ void main() {
     [reference],
   );
 
+  test("only a hash can name a file", () async {
+    for (final name in ["", "..", "../x", "/x", "a" * 63, "A" * 64]) {
+      expect(() => files.file(name), throwsArgumentError, reason: name);
+    }
+    expect(path.dirname(files.file("a" * 64).path), folder.path);
+  });
+
   // the large one is hashed in several chunks
   for (final size in [0, 10, 2500 * 1000]) {
     test("an import of $size bytes stores the file with its row", () async {

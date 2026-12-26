@@ -134,7 +134,7 @@ class _SetlistDetailPageState extends State<SetlistDetailPage> {
         score == null
             ? "This score is not on this device"
             : score.file == null
-            ? "Not downloaded yet"
+            ? "The file is not on this device"
             : !score.fileType.isKnown
             ? "Needs a newer version of Sheetopia"
             : scoreSubtitle(score, subtitle) ??

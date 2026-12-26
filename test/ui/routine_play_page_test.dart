@@ -20,7 +20,6 @@ import 'package:sheetopia/data/repositories/practice/practice_routine.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
-import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/practice/exercise_card.dart';
 import 'package:sheetopia/ui/practice/practice_overlay.dart';
 import 'package:sheetopia/ui/practice/practice_stopwatch.dart';
@@ -82,7 +81,6 @@ void main() {
     await db.customStatement("PRAGMA foreign_keys = ON");
     scoresRepo = ScoresRepository(
       db: db,
-      thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
       localFiles: testLocalFiles(db),
     );

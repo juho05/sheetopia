@@ -13,29 +13,50 @@ import 'package:drift/drift.dart';
 import 'package:sheetopia/data/repositories/practice/practice_repository.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/setlists/setlists_repository.dart';
+import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/repositories/sync/stored_rows.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 
-/// Tells the repositories what sync has changed in the app tables.
+/// Tells the repositories what sync has changed in the app tables and which
+/// files have arrived.
 class ShownChangesListener {
   final Database _db;
   final ScoresRepository _scoresRepo;
   final SetlistsRepository _setlistsRepo;
   final PracticeRepository _practiceRepo;
 
-  late final StreamSubscription _subscription;
+  late final List<StreamSubscription> _subscriptions;
 
   new({
     required this._db,
     required StoredRows storedRows,
+    required LocalFiles localFiles,
     required this._scoresRepo,
     required this._setlistsRepo,
     required this._practiceRepo,
   }) {
-    _subscription = storedRows.changes.asyncMap(_announce).listen((_) {});
+    _subscriptions = [
+      storedRows.changes.asyncMap(_announce).listen((_) {}),
+      localFiles.added.asyncMap(_announceFile).listen((_) {}),
+    ];
   }
 
-  Future<void> dispose() => _subscription.cancel();
+  Future<void> dispose() async {
+    for (final subscription in _subscriptions) {
+      await subscription.cancel();
+    }
+  }
+
+  Future<void> _announceFile(String hash) async {
+    _scoresRepo.remoteChangedScores(
+      await _select(
+        "scores",
+        "id",
+        "substr(file, 1, ${LocalFiles.hashLength})",
+        {hash},
+      ),
+    );
+  }
 
   Future<void> _announce(ShownChanges changes) async {
     Set<String> changed(String table) => {
@@ -58,7 +79,6 @@ class ShownChangesListener {
     };
     _scoresRepo.remoteChangedTags(tags);
     _scoresRepo.remoteChangedScores(scores);
-    _scoresRepo.requestProcessing({...?changes.written["scores"]});
     _scoresRepo.announceDeletedScores({...?changes.deleted["scores"]});
 
     _setlistsRepo.remoteChangedSetlists({

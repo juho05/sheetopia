@@ -16,6 +16,7 @@ import 'package:sheetopia/data/services/sync/models/sync_file_content.dart';
 import 'package:sheetopia/data/services/sync/sync_codec.dart';
 import 'package:sheetopia/data/services/sync/sync_exception.dart';
 import 'package:sheetopia/data/services/sync/sync_provider.dart';
+import 'package:sheetopia/utils/hash_file.dart';
 
 typedef RemoteFile = ({Uint8List bytes, String etag});
 
@@ -34,6 +35,12 @@ abstract class FileSyncProvider extends SyncProvider {
   static final _partPattern = RegExp(
     r"^blobs/[0-9a-f]{2}/([0-9a-f]{64})\.([\w-]+)\.(\d+)$",
   );
+
+  /// A single part of a path that does not start with a dot
+  static final _name = RegExp(r"^[^./\\][^/\\]*$");
+
+  static bool _isValid(BlobPart part) =>
+      isFileHash(part.hash) && _name.hasMatch(part.uploadId);
 
   static String headPath(String device) => "$_headsDir$device.json";
 
@@ -115,6 +122,7 @@ abstract class FileSyncProvider extends SyncProvider {
 
   @override
   Future<SyncFileContent?> readFile(String device, String name) async {
+    if (!_name.hasMatch(name)) return null;
     final file = await get(filePath(device, name));
     return file == null ? null : await decodeRows(file.bytes);
   }
@@ -171,11 +179,11 @@ abstract class FileSyncProvider extends SyncProvider {
 
   @override
   Future<Uint8List?> readBlobPart(BlobPart part) async =>
-      (await get(partPath(part)))?.bytes;
+      _isValid(part) ? (await get(partPath(part)))?.bytes : null;
 
   @override
   Future<void> deleteBlobParts(Iterable<BlobPart> parts) async {
-    for (final part in parts) {
+    for (final part in parts.where(_isValid)) {
       await delete(partPath(part));
     }
   }
