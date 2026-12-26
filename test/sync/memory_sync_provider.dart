@@ -6,39 +6,59 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:sheetopia/data/services/sync/file_sync_provider.dart';
 import 'package:sheetopia/data/services/sync/models/device_head.dart';
-import 'package:sheetopia/data/services/sync/models/head_result.dart';
 import 'package:sheetopia/data/services/sync/models/sync_file.dart';
-import 'package:sheetopia/data/services/sync/models/sync_file_content.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
+import 'package:sheetopia/data/services/sync/sync_codec.dart';
 import 'package:sheetopia/data/services/sync/sync_exception.dart';
 import 'package:sheetopia/data/services/sync/sync_provider.dart';
 
-/// A backend in memory without files (blobs).
-class MemorySyncProvider extends SyncProvider {
-  String? workspace = "workspace";
+/// A backend in memory. Tests can change [files] directly.
+class MemorySyncProvider extends FileSyncProvider {
+  /// path -> content
+  final Map<String, RemoteFile> files = {};
 
-  /// What [listHeads] shows. A test can replace [heads] only to let the listing
-  /// be ahead.
-  final Map<String, String> listing = {};
-  final Map<String, HeadResult> heads = {};
+  /// Etags that [list] shows instead of the real ones, also for files that are
+  /// not there.
+  final Map<String, String> listedEtags = {};
 
-  /// device -> name -> rows, null if damaged
-  final Map<String, Map<String, List<SyncRow>?>> files = {};
+  /// The next [put] fails without writing anything.
+  bool failNextPut = false;
 
-  /// The next publish fails, before anything or after everything is written.
-  bool failNextPublish = false;
-  bool loseNextAnswer = false;
+  /// The next head is written, but the answer is lost.
+  bool loseNextHeadAnswer = false;
 
-  /// Runs during a publish, once before the head is written and once after.
-  Future<void> Function() onPublishStep = () async {};
+  /// Runs before a head is written and again afterwards.
+  Future<void> Function() onHeadPut = () async {};
 
   /// Every request since the last [takeRequests].
   final List<String> _requests = [];
 
   var _etag = 0;
+
+  new() {
+    workspace = "workspace";
+  }
+
+  String? get workspace {
+    final file = files[FileSyncProvider.workspacePath];
+    if (file == null) return null;
+    return (jsonDecode(utf8.decode(file.bytes)) as Map)["workspaceId"]
+        as String;
+  }
+
+  set workspace(String? id) {
+    files.remove(FileSyncProvider.workspacePath);
+    if (id == null) return;
+    store(
+      FileSyncProvider.workspacePath,
+      utf8.encode(jsonEncode({"workspaceId": id})),
+    );
+  }
 
   List<String> takeRequests() {
     final requests = [..._requests];
@@ -46,24 +66,49 @@ class MemorySyncProvider extends SyncProvider {
     return requests;
   }
 
-  void putFile(String device, SyncFilePublish file) {
-    (files[device] ??= {})[file.name] = [
-      for (final row in file.rows) SyncRow.fromLine(row.toJson()),
-    ];
+  /// Returns the new etag.
+  String store(String path, Uint8List bytes) {
+    final etag = "etag${++_etag}";
+    files[path] = (bytes: bytes, etag: etag);
+    return etag;
   }
 
-  String putHead(DeviceHead head) {
-    final etag = "etag${++_etag}";
-    listing[head.device] = etag;
-    heads[head.device] = HeadRead(head: head, etag: etag);
-    return etag;
+  /// Leaves only the first [length] bytes, by default half of them.
+  void truncate(String path, [int? length]) {
+    final bytes = files[path]!.bytes;
+    store(path, bytes.sublist(0, length ?? bytes.length ~/ 2));
+  }
+
+  Future<void> putRows(
+    String device,
+    String name,
+    List<SyncRow> rows, {
+    int format = SyncProvider.format,
+  }) async {
+    final bytes = await encodeRows(
+      [
+        for (final row in rows)
+          SyncRowPublish(
+            table: row.table,
+            key: row.key,
+            stateJson: jsonEncode(row.state),
+          ),
+      ],
+      format: format,
+      device: device,
+    );
+    store(FileSyncProvider.filePath(device, name), bytes);
   }
 
   /// Publishes [names] for a device that has no database. A name with a leading
   /// "full" is a full copy.
-  void putDevice(String device, List<String> names) => putHead(
-    DeviceHead(
-      format: SyncProvider.format,
+  void putDevice(
+    String device,
+    List<String> names, {
+    int format = SyncProvider.format,
+  }) {
+    final head = DeviceHead(
+      format: format,
       device: device,
       deviceName: "name of $device",
       writtenAt: 0,
@@ -72,93 +117,56 @@ class MemorySyncProvider extends SyncProvider {
           SyncFile(name: name, full: name.startsWith("full")),
       ],
       archive: [],
-    ),
-  );
-
-  void damageHead(String device) {
-    final etag = "etag${++_etag}";
-    listing[device] = etag;
-    heads[device] = HeadDamaged(etag: etag);
+    );
+    store(FileSyncProvider.headPath(device), encodeHead(head));
   }
 
   @override
-  Future<String?> readWorkspaceId() async {
-    _requests.add("workspace");
-    return workspace;
+  Future<Map<String, String>> list(String dir) async {
+    _requests.add("list $dir");
+    final etags = {
+      for (final MapEntry(key: path, value: file) in files.entries)
+        path: file.etag,
+      ...listedEtags,
+    };
+    return etags..removeWhere((path, _) => !path.startsWith(dir));
   }
 
   @override
-  Future<String> createWorkspace() async => workspace ??= "workspace";
-
-  @override
-  Future<Map<String, String>> listHeads() async {
-    _requests.add("list");
-    return {...listing};
+  Future<RemoteFile?> get(String path, {bool skipCache = false}) async {
+    _requests.add("get $path");
+    return files[path];
   }
 
   @override
-  Future<HeadResult> readHead(String device, {bool skipCache = false}) async {
-    _requests.add("head $device");
-    return heads[device] ?? const HeadMissing();
-  }
-
-  @override
-  Future<SyncFileContent?> readFile(String device, String name) async {
-    _requests.add("file $name");
-    final rows = files[device]?[name];
-    return rows == null
-        ? null
-        : SyncFileContent(format: SyncProvider.format, rows: rows);
-  }
-
-  @override
-  Future<String?> publish(DeviceHead head, List<SyncFilePublish> files) async {
-    _requests.add("publish");
-    if (failNextPublish) {
-      failNextPublish = false;
+  Future<String?> put(
+    String path,
+    Uint8List bytes, {
+    bool onlyIfAbsent = false,
+  }) async {
+    _requests.add("put $path");
+    if (failNextPut) {
+      failNextPut = false;
       throw const TemporaryException();
     }
-    for (final file in files) {
-      putFile(head.device, file);
-    }
-    await onPublishStep();
-    final etag = putHead(head);
-    await onPublishStep();
-    if (loseNextAnswer) {
-      loseNextAnswer = false;
+    if (onlyIfAbsent && files.containsKey(path)) return null;
+
+    final isHead = path.startsWith("heads/");
+    if (isHead) await onHeadPut();
+    final etag = store(path, bytes);
+    if (isHead) await onHeadPut();
+    if (isHead && loseNextHeadAnswer) {
+      loseNextHeadAnswer = false;
       throw const TemporaryException();
     }
     return etag;
   }
 
   @override
-  Future<Set<String>> listFiles(String device) async => {
-    ...?files[device]?.keys,
-  };
-
-  @override
-  Future<void> deleteFiles(String device, Iterable<String> names) async =>
-      names.forEach(files.putIfAbsent(device, () => {}).remove);
-
-  @override
-  Future<void> deleteHead(String device) async {
-    listing.remove(device);
-    heads.remove(device);
+  Future<void> delete(String path) async {
+    _requests.add("delete $path");
+    files.remove(path);
   }
-
-  @override
-  Future<void> writeBlobPart(BlobPart part, Uint8List bytes) =>
-      throw UnimplementedError();
-
-  @override
-  Future<Uint8List?> readBlobPart(BlobPart part) => throw UnimplementedError();
-
-  @override
-  Future<void> deleteBlobParts(Iterable<BlobPart> parts) =>
-      throw UnimplementedError();
-
-  @override
-  Future<Set<BlobPart>> listBlobParts() => throw UnimplementedError();
 
   @override
   Future<void> close() async {}

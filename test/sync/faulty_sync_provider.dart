@@ -7,24 +7,28 @@
  */
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
-import 'package:collection/collection.dart';
-import 'package:sheetopia/data/services/sync/models/device_head.dart';
-import 'package:sheetopia/data/services/sync/models/head_result.dart';
+import 'package:sheetopia/data/services/sync/file_sync_provider.dart';
 import 'package:sheetopia/data/services/sync/models/stored_row.dart';
-import 'package:sheetopia/data/services/sync/models/sync_file_content.dart';
+import 'package:sheetopia/data/services/sync/sync_codec.dart';
 import 'package:sheetopia/data/services/sync/sync_exception.dart';
 
 import 'memory_sync_provider.dart';
 
 /// A backend that lists late, serves old or half-written files for a while,
 /// runs full and loses requests and answers.
+///
+/// Heads are not damaged for good yet. Other devices can only get past one by
+/// taking over its device.
 class FaultySyncProvider extends MemorySyncProvider {
   /// How long a new file can be late.
   static const _late = 120 * 1000;
 
   final int maxFileBytes;
+  final Map<String, int> _stats;
   final Random _random;
   final int Function() _now;
 
@@ -40,17 +44,19 @@ class FaultySyncProvider extends MemorySyncProvider {
   /// The merge of everything a head has ever listed.
   final Map<(String, String), StoredRow> published = {};
 
-  final Map<String, HeadResult> _oldHeads = {};
-  final Map<String, int> _headsWrittenAt = {};
-  final Map<(String, String), int> _filesWrittenAt = {};
+  /// What a head was before it was last written.
+  final Map<String, RemoteFile> _oldHeads = {};
+  final Map<String, int> _writtenAt = {};
 
-  new(this._random, this._now, {required this.maxFileBytes});
+  new(this._random, this._now, this._stats, {required this.maxFileBytes});
 
-  bool _isLate(int? writtenAt, double probability) =>
-      faults &&
-      writtenAt != null &&
-      _now() - writtenAt < _late &&
-      _random.nextDouble() < probability;
+  bool _isLate(String path, double probability) {
+    final writtenAt = _writtenAt[path];
+    return faults &&
+        writtenAt != null &&
+        _now() - writtenAt < _late &&
+        _random.nextDouble() < probability;
+  }
 
   void _maybeFail(double probability) {
     if (faults && _random.nextDouble() < probability) {
@@ -64,99 +70,94 @@ class FaultySyncProvider extends MemorySyncProvider {
     _maybeFail(0.01);
   }
 
+  static bool _isHead(String path) => path.startsWith("heads/");
+
+  static bool _isRowFile(String path) => path.startsWith("devices/");
+
   /// The user deleted the folder and set sync up again.
   void replaceWorkspace(String id) {
-    workspace = id;
-    listing.clear();
-    heads.clear();
     files.clear();
     published.clear();
     _oldHeads.clear();
-    _headsWrittenAt.clear();
-    _filesWrittenAt.clear();
+    _writtenAt.clear();
+    workspace = id;
   }
 
   @override
-  Future<String?> readWorkspaceId() async {
+  Future<Map<String, String>> list(String dir) async {
     await _request();
-    return super.readWorkspaceId();
-  }
-
-  @override
-  Future<Map<String, String>> listHeads() async {
-    await _request();
-    final listed = await super.listHeads();
-    for (final device in heads.keys) {
-      if (!_isLate(_headsWrittenAt[device], 0.35)) continue;
-      listed.remove(device);
-      if (_oldHeads[device] case HeadRead(:final etag)
-          when _random.nextDouble() < 0.7) {
-        listed[device] = etag;
+    final listed = await super.list(dir);
+    for (final path in [...listed.keys]) {
+      if (!_isHead(path) || !_isLate(path, 0.35)) continue;
+      listed.remove(path);
+      if (_oldHeads[path] case final old? when _random.nextDouble() < 0.7) {
+        listed[path] = old.etag;
       }
     }
     return listed;
   }
 
   @override
-  Future<HeadResult> readHead(String device, {bool skipCache = false}) async {
+  Future<RemoteFile?> get(String path, {bool skipCache = false}) async {
     await _request();
-    var head = await super.readHead(device);
-    if (skipCache) return head;
+    var file = await super.get(path);
+    if (skipCache) return file;
 
-    final writtenAt = _headsWrittenAt[device];
-    if (_isLate(writtenAt, 0.35)) {
-      head = _oldHeads[device] ?? const HeadMissing();
+    if (_isHead(path)) {
+      if (_isLate(path, 0.35)) file = _oldHeads[path];
+    } else if (_isLate(path, 0.2)) {
+      file = null;
     }
-    return switch (head) {
-      HeadRead(:final etag) when _isLate(writtenAt, 0.1) => HeadDamaged(
-        etag: etag,
-      ),
-      _ => head,
-    };
+    if (file == null || !_isLate(path, 0.1)) return file;
+
+    final kind = _isHead(path) ? "heads" : "files";
+    _stats.update("truncated $kind", (n) => n + 1, ifAbsent: () => 1);
+    final length = _random.nextInt(file.bytes.length);
+    return (bytes: file.bytes.sublist(0, length), etag: file.etag);
   }
 
   @override
-  Future<SyncFileContent?> readFile(String device, String name) async {
+  Future<String?> put(
+    String path,
+    Uint8List bytes, {
+    bool onlyIfAbsent = false,
+  }) async {
     await _request();
-    if (_isLate(_filesWrittenAt[(device, name)], 0.3)) return null;
-    return super.readFile(device, name);
+    // sometimes only after a few files were accepted
+    if (full && _random.nextDouble() < 0.7) throw const StorageFullException();
+
+    if (_isRowFile(path)) _checkRowFile(path, bytes);
+    if (_isHead(path)) {
+      if (files[path] case final old?) _oldHeads[path] = old;
+    }
+    final etag = await super.put(path, bytes, onlyIfAbsent: onlyIfAbsent);
+    _writtenAt[path] = _now();
+    if (_isHead(path)) await _notePublished(bytes);
+
+    // it has arrived, but the answer is lost
+    _maybeFail(_isHead(path) ? 0.03 : 0.01);
+    return _random.nextDouble() < 0.2 ? null : etag;
   }
 
-  @override
-  Future<String?> publish(DeviceHead head, List<SyncFilePublish> files) async {
-    await _request();
-    final device = head.device;
-    final names = [for (final file in files) file.name];
-
-    Future<void> checkSpace() async {
-      if (!full) return;
-      await super.deleteFiles(device, names);
-      throw const StorageFullException();
+  void _checkRowFile(String path, Uint8List bytes) {
+    if (files.containsKey(path)) throw StateError("$path is written twice");
+    final lines = utf8.decode(gzip.decode(bytes)).split("\n").skip(1);
+    var rowBytes = 0;
+    for (final line in lines) {
+      rowBytes += utf8.encode(line).length + 1;
     }
-
-    for (final file in files) {
-      if (this.files[device]?.containsKey(file.name) ?? false) {
-        throw StateError("${file.name} is written twice");
-      }
-      final bytes = [
-        for (final row in file.rows) utf8.encode(row.toJson()).length + 1,
-      ].sum;
-      if (file.rows.length > 1 && bytes > maxFileBytes) {
-        throw StateError("${file.name} has $bytes bytes");
-      }
-      await checkSpace();
-      putFile(device, file);
-      _filesWrittenAt[(device, file.name)] = _now();
-      await onStep();
-      _maybeFail(0.01);
+    if (lines.length > 1 && rowBytes > maxFileBytes) {
+      throw StateError("$path has $rowBytes bytes");
     }
-    await checkSpace();
+  }
 
-    if (heads[device] case final old?) _oldHeads[device] = old;
-    final etag = putHead(head);
-    _headsWrittenAt[device] = _now();
+  Future<void> _notePublished(Uint8List headBytes) async {
+    final head = decodeHead(headBytes)!;
     for (final file in head.files) {
-      for (final row in this.files[device]?[file.name] ?? const []) {
+      final path = FileSyncProvider.filePath(head.device, file.name);
+      final stored = files[path];
+      if (stored == null) continue;
+      for (final row in (await decodeRows(stored.bytes))!.rows) {
         published.update(
           (row.table, row.key),
           (other) => StoredRow.merge(other, row.state),
@@ -164,20 +165,11 @@ class FaultySyncProvider extends MemorySyncProvider {
         );
       }
     }
-
-    _maybeFail(0.03); // the head has arrived, but the answer is lost
-    return _random.nextDouble() < 0.2 ? null : etag;
   }
 
   @override
-  Future<Set<String>> listFiles(String device) async {
+  Future<void> delete(String path) async {
     await _request();
-    return super.listFiles(device);
-  }
-
-  @override
-  Future<void> deleteFiles(String device, Iterable<String> names) async {
-    await _request();
-    return super.deleteFiles(device, names);
+    await super.delete(path);
   }
 }

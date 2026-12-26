@@ -13,10 +13,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sheetopia/data/repositories/sync/stored_rows.dart';
 import 'package:sheetopia/data/repositories/sync/sync_repository.dart';
 import 'package:sheetopia/data/services/database/database.dart';
+import 'package:sheetopia/data/services/sync/file_sync_provider.dart';
 import 'package:sheetopia/data/services/sync/models/stored_row.dart';
 import 'package:sheetopia/data/services/sync/models/sync_row.dart';
 import 'package:sheetopia/data/services/sync/sync_exception.dart';
 import 'package:sheetopia/data/services/sync/sync_lock.dart';
+import 'package:sheetopia/data/services/sync/sync_provider.dart';
 
 import 'memory_sync_provider.dart';
 import 'sync_test_database.dart';
@@ -54,6 +56,11 @@ SyncRow _score(String id, {String? title, int time = 1}) => SyncRow(
   key: id,
   state: StoredRow(live: 1, cells: {"title": (value: title, time: time)}),
 );
+
+String _head(String device) => FileSyncProvider.headPath(device);
+
+String _file(String device, String name) =>
+    FileSyncProvider.filePath(device, name);
 
 void main() {
   setUpAll(loadTestRegistries);
@@ -141,20 +148,14 @@ void main() {
       await d.sync();
       provider.takeRequests();
       await d.sync();
-      expect(provider.takeRequests(), ["list"]);
+      expect(provider.takeRequests(), ["list heads/"]);
     }
   });
 
   test("files list parents first and unknown tables last", () async {
-    provider.files["x"] = {
-      "full copy": [
-        SyncRow(
-          table: "a_new_table",
-          key: "n",
-          state: const StoredRow(live: 1),
-        ),
-      ],
-    };
+    await provider.putRows("x", "full copy", [
+      SyncRow(table: "a_new_table", key: "n", state: const StoredRow(live: 1)),
+    ]);
     provider.putDevice("x", ["full copy"]);
     final a = await device("a");
 
@@ -165,19 +166,21 @@ void main() {
       await a.sync();
     }
 
-    List<String> tables(int file) => [
-      for (final row in provider.files["a"]!.values.elementAt(file)!) row.table,
-    ];
+    Future<List<String>> tables(int file) async {
+      final name = (await a.state()).files[file].name;
+      final content = await provider.readFile("a", name);
+      return [for (final row in content!.rows) row.table];
+    }
 
     await edit("1");
-    expect(tables(0), [
+    expect(await tables(0), [
       "t_exercises",
       "t_scores",
       "t_bookmarks",
       "a_new_table",
     ]);
     await edit("2");
-    expect(tables(1), ["t_exercises", "t_scores", "t_bookmarks"]);
+    expect(await tables(1), ["t_exercises", "t_scores", "t_bookmarks"]);
   });
 
   test("a signed out device only captures", () async {
@@ -196,7 +199,7 @@ void main() {
     await a.sync();
 
     var steps = 0;
-    provider.onPublishStep = () async {
+    provider.onHeadPut = () async {
       steps++;
       if (steps > 2) return; // the second engine publishes, fails below
       wait(const Duration(minutes: 1));
@@ -209,7 +212,7 @@ void main() {
     await a.run("UPDATE t_scores SET title = 'uno'");
     expect(await a.sync(), true);
     expect(steps, 2);
-    provider.onPublishStep = () async {};
+    provider.onHeadPut = () async {};
 
     // the first one is done, so the second may go on
     expect(await second.sync(), true);
@@ -219,14 +222,14 @@ void main() {
     ]);
     final state = await a.state();
     expect(state.device, "a");
-    expect(provider.files["a"]!.keys, [
+    expect(await provider.listFiles("a"), {
       for (final file in state.files) file.name,
-    ]);
+    });
   });
 
   test("a failed pass lets a second engine sync", () async {
     final a = await device("a");
-    provider.failNextPublish = true;
+    provider.failNextPut = true;
     await expectLater(a.sync(), throwsA(isA<TemporaryException>()));
     expect(await engine(a.db, "a.lock").sync(), true);
   });
@@ -237,18 +240,16 @@ void main() {
     wait(const Duration(days: 6, hours: 23));
     provider.takeRequests();
     await a.sync();
-    expect(provider.takeRequests(), ["list"]);
+    expect(provider.takeRequests(), ["list heads/"]);
     wait(const Duration(hours: 1));
     await a.sync();
-    expect(provider.takeRequests(), contains("publish"));
+    expect(provider.takeRequests(), contains("put heads/a.json"));
   });
 
   test("an own head somebody else wrote is read like another device", () async {
     final a = await device("a");
     await a.sync();
-    provider.files["a"] = {
-      "full copy": [_score("1", title: "one")],
-    };
+    await provider.putRows("a", "full copy", [_score("1", title: "one")]);
     provider.putDevice("a", ["full copy"]);
     await a.sync();
     expect((await a.state()).device, isNot("a"));
@@ -273,13 +274,13 @@ void main() {
 
     test("a head whose answer was lost counts as published", () async {
       await editTitle("two");
-      provider.loseNextAnswer = true;
+      provider.loseNextHeadAnswer = true;
       await expectLater(a.sync(), throwsA(isA<TemporaryException>()));
       expect((await a.state()).nextHead, isNotNull);
 
       provider.takeRequests();
       await a.sync();
-      expect(provider.takeRequests(), isNot(contains("publish")));
+      expect(provider.takeRequests(), isNot(contains("put heads/a.json")));
       final state = await a.state();
       expect((state.device, state.published), ("a", 2));
       expect(state.nextHead, isNull);
@@ -287,7 +288,7 @@ void main() {
 
     test("a failed publish is repeated", () async {
       await editTitle("two");
-      provider.failNextPublish = true;
+      provider.failNextPut = true;
       await expectLater(a.sync(), throwsA(isA<TemporaryException>()));
       await a.sync();
       await b.sync();
@@ -297,25 +298,29 @@ void main() {
 
     test("a refresh of the head that did not arrive is repeated", () async {
       wait(const Duration(days: 8));
-      provider.failNextPublish = true;
+      provider.failNextPut = true;
       await expectLater(a.sync(), throwsA(isA<TemporaryException>()));
       provider.takeRequests();
       await a.sync();
-      expect(provider.takeRequests(), contains("publish"));
+      expect(provider.takeRequests(), contains("put heads/a.json"));
     });
 
     test("a damaged head leads to a new device ID", () async {
-      provider.damageHead("a");
-      final folder = {...provider.files["a"]!};
+      provider.truncate(_head("a"));
+      final folder = await provider.listFiles("a");
       await a.sync();
       expect((await a.state()).device, isNot("a"));
-      expect(provider.files["a"], folder, reason: "may hold unread edits");
+      expect(
+        await provider.listFiles("a"),
+        folder,
+        reason: "may hold unread edits",
+      );
       await b.sync();
       expect(await b.titles(), ["one"]);
     });
 
     test("a lost file is replaced by a full copy at launch", () async {
-      provider.files["a"]!.clear();
+      provider.files.removeWhere((path, _) => path.startsWith("devices/a/"));
       await b.sync();
       expect(await b.titles(), isEmpty);
       await a.sync(launch: true);
@@ -332,7 +337,7 @@ void main() {
         await editTitle("three");
         await a.sync();
         final files = (await a.state()).files;
-        provider.files["a"]!.remove(files[files.length - 2].name);
+        provider.files.remove(_file("a", files[files.length - 2].name));
         await b.sync();
         expect(await b.titles(), ["one"]);
 
@@ -344,20 +349,18 @@ void main() {
     );
 
     test("files left over from a kill are deleted at launch", () async {
-      provider.files["a"]!["left over"] = [];
+      await provider.putRows("a", "left over", []);
       await a.sync(launch: true);
-      expect(provider.files["a"]!.keys, [
+      expect(await provider.listFiles("a"), {
         for (final file in (await a.state()).files) file.name,
-      ]);
+      });
     });
   });
 
   test("a missing workspace deletes nothing", () async {
     final a = await device("a");
     await a.run("INSERT INTO t_scores(id, title) VALUES ('1', 'one')");
-    provider.files["x"] = {
-      "full copy": [_score("2", title: "two")],
-    };
+    await provider.putRows("x", "full copy", [_score("2", title: "two")]);
     provider.putDevice("x", ["full copy"]);
     await a.sync();
     provider.workspace = null;
@@ -384,26 +387,29 @@ void main() {
 
     setUp(() async {
       a = await device("a");
-      provider.files["x"] = {
-        "full 1": [_score("1", title: "part 1")],
-        "full 2": [_score("2", title: "part 2")],
-        "change 1": [_score("1", title: "change 1", time: 2)],
-        "change 2": [_score("1", title: "change 2", time: 3)],
-      };
+      for (final (name, row) in [
+        ("full 1", _score("1", title: "part 1")),
+        ("full 2", _score("2", title: "part 2")),
+        ("change 1", _score("1", title: "change 1", time: 2)),
+        ("change 2", _score("1", title: "change 2", time: 3)),
+      ]) {
+        await provider.putRows("x", name, [row]);
+      }
     });
 
     /// The files requested by a pass.
     Future<List<String>> filesOfPass() async {
       provider.takeRequests();
       await a.sync();
+      final file = RegExp(r"^get devices/x/(.+)\.gz$");
       return [
         for (final request in provider.takeRequests())
-          if (request.startsWith("file ")) request.substring(5),
+          if (file.firstMatch(request) case final match?) match[1]!,
       ];
     }
 
     test("starts at the last full copy, then reads what is new", () async {
-      provider.files["x"]!["old"] = [_score("3")];
+      await provider.putRows("x", "old", [_score("3")]);
       provider.putDevice("x", ["old", "full 1", "full 2", "change 1"]);
       expect(await filesOfPass(), ["full 1", "full 2", "change 1"]);
       expect(await a.titles(), ["change 1", "part 2"]);
@@ -415,7 +421,7 @@ void main() {
       expect(await filesOfPass(), isEmpty);
 
       // a full copy is no news for a device that is up to date
-      provider.files["x"]!["full 3"] = [_score("3")];
+      await provider.putRows("x", "full 3", [_score("3")]);
       provider.putDevice("x", ["change 1", "change 2", "full 3"]);
       expect(await filesOfPass(), ["change 2"]);
       expect(await a.titles(), ["change 2", "part 2"]);
@@ -429,11 +435,9 @@ void main() {
     });
 
     test("stops at a missing file and goes on there", () async {
-      final change = provider.files["x"]!.remove("change 1");
+      final change = provider.files.remove(_file("x", "change 1"))!;
       provider.putDevice("x", ["full 1", "change 1", "change 2"]);
-      provider.files["y"] = {
-        "full y": [_score("9", title: "y")],
-      };
+      await provider.putRows("y", "full y", [_score("9", title: "y")]);
       provider.putDevice("y", ["full y"]);
 
       await a.sync();
@@ -442,34 +446,73 @@ void main() {
       expect((peer.lastFile, peer.done), ("full 1", false));
       expect((await a.state()).joiningSince, isNotNull);
 
-      provider.files["x"]!["change 1"] = change;
+      provider.files[_file("x", "change 1")] = change;
       expect(await filesOfPass(), ["change 1", "change 2"]);
       expect((await a.peer("x")).done, isTrue);
       expect((await a.state()).joiningSince, isNull);
     });
 
+    test("stops at a truncated file and goes on there", () async {
+      final path = _file("x", "change 1");
+      final change = provider.files[path]!;
+      provider.putDevice("x", ["full 1", "change 1", "change 2"]);
+      provider.truncate(path, change.bytes.length - 9);
+      await a.sync();
+      expect(await a.titles(), ["part 1"]);
+      expect((await a.peer("x")).lastFile, "full 1");
+
+      provider.files[path] = change;
+      expect(await filesOfPass(), ["change 1", "change 2"]);
+      expect(await a.titles(), ["change 2"]);
+    });
+
+    test("a newer format in a head stops sync, but no local work", () async {
+      provider.putDevice("x", ["full 1"], format: SyncProvider.format + 1);
+      await a.run("INSERT INTO t_scores(id, title) VALUES ('5', 'mine')");
+      await expectLater(a.sync(), throwsA(isA<UpdateRequiredException>()));
+      expect(await a.titles(), ["mine"]);
+      expect((await a.state()).seq, 1);
+      expect(
+        provider.takeRequests(),
+        isNot(contains(startsWith("put "))),
+        reason: "nothing is published",
+      );
+    });
+
+    test("a newer format in a file stops sync before it is merged", () async {
+      await provider.putRows("x", "change 1", [
+        _score("1", title: "new", time: 9),
+      ], format: SyncProvider.format + 1);
+      provider.putDevice("x", ["full 1", "change 1"]);
+      await expectLater(a.sync(), throwsA(isA<UpdateRequiredException>()));
+      expect(await a.titles(), ["part 1"]);
+      expect((await a.peer("x")).lastFile, "full 1");
+      expect((await a.peer("x")).done, isFalse);
+    });
+
     test("a full copy counts as read after its last part", () async {
-      final part = provider.files["x"]!.remove("full 2");
+      final part = provider.files.remove(_file("x", "full 2"))!;
       provider.putDevice("x", ["full 1", "full 2"]);
       await a.sync();
       expect((await a.peer("x")).lastFile, isNull);
 
-      provider.files["x"]!["full 2"] = part;
+      provider.files[_file("x", "full 2")] = part;
       expect(await filesOfPass(), ["full 1", "full 2"]);
       expect((await a.peer("x")).lastFile, "full 2");
     });
 
     test("reads a head again that was served late", () async {
       provider.putDevice("x", ["full 1"]);
-      final old = provider.heads["x"]!;
+      final old = provider.files[_head("x")]!;
       provider.putDevice("x", ["full 1", "change 1"]);
-      final current = provider.heads["x"]!;
+      final current = provider.files[_head("x")]!;
+      provider.listedEtags[_head("x")] = current.etag;
 
-      provider.heads["x"] = old;
+      provider.files[_head("x")] = old;
       await a.sync();
       expect(await a.titles(), ["part 1"]);
 
-      provider.heads["x"] = current;
+      provider.files[_head("x")] = current;
       await a.sync();
       expect(await a.titles(), ["change 1"]);
     });
@@ -479,7 +522,7 @@ void main() {
       await a.sync();
       wait(const Duration(days: 1));
       final damagedAt = now.millisecondsSinceEpoch;
-      provider.damageHead("x");
+      provider.truncate(_head("x"));
       await a.sync();
       wait(const Duration(days: 1));
       await a.sync();
@@ -498,12 +541,12 @@ void main() {
       "a missing head or one without a full copy is not there yet",
       () async {
         provider.putDevice("x", ["change 1"]);
-        provider.listing["y"] = "etag";
+        provider.listedEtags[_head("y")] = "etag";
         await a.sync();
         expect(await a.titles(), isEmpty);
         expect((await a.peer("x")).done, isFalse);
         expect((await a.state()).joiningSince, isNotNull);
-        expect(provider.takeRequests(), contains("publish"));
+        expect(provider.takeRequests(), contains("put heads/a.json"));
       },
     );
   });

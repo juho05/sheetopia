@@ -364,6 +364,7 @@ Future<void> _runHistory(
   final provider = FaultySyncProvider(
     world.random,
     () => world.now,
+    stats,
     maxFileBytes: _limits.maxFileBytes,
   );
   final coarse = seed % 3 == 0 ? _day ~/ 2 : 1;
