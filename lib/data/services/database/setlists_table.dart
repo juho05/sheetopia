@@ -7,17 +7,11 @@
  */
 
 import 'package:drift/drift.dart';
+import 'package:sheetopia/data/services/database/scores_table.dart';
 
 class SetlistsTable extends Table {
   late final id = text()();
   late final name = text()();
-  late final updatedAt = dateTime().clientDefault(
-    () => DateTime.now().toUtc(),
-  )();
-
-  // non-null means the row was restored by an import and the server has not accepted the restore
-  late final writtenAt = dateTime().nullable()();
-  late final uploaded = boolean().withDefault(const Constant(false))();
 
   @override
   String? get tableName => "setlists";
@@ -26,34 +20,29 @@ class SetlistsTable extends Table {
   Set<Column<Object>>? get primaryKey => {id};
 }
 
-// Score has no foreign key because a synced setlist may reference a score
-// this device has not downloaded or has deleted locally.
+@TableIndex(name: "setlist_entries_setlist_index", columns: {#setlist})
+@TableIndex(name: "setlist_entries_score_index", columns: {#score})
 class SetlistEntriesTable extends Table {
+  late final id = text()();
+
   late final setlist = text().references(
     SetlistsTable,
     #id,
-    onUpdate: KeyAction.cascade,
     onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
   )();
-  late final score = text()();
-  late final position = integer()();
+  late final score = text().references(
+    ScoresTable,
+    #id,
+    onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
+  )();
+
+  late final position = text()();
 
   @override
   String? get tableName => "setlist_entries";
 
   @override
-  Set<Column<Object>>? get primaryKey => {setlist, position};
-}
-
-class DeletedSetlistsTable extends Table {
-  late final setlistId = text()();
-  late final deletedAt = dateTime().clientDefault(
-    () => DateTime.now().toUtc(),
-  )();
-
-  @override
-  String? get tableName => "deleted_setlists";
-
-  @override
-  Set<Column<Object>>? get primaryKey => {setlistId};
+  Set<Column<Object>>? get primaryKey => {id};
 }

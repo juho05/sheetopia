@@ -22,11 +22,15 @@ import 'package:sheetopia/data/repositories/scores/difficulty.dart';
 import 'package:sheetopia/data/repositories/scores/musical_key.dart';
 import 'package:sheetopia/data/repositories/scores/score_bookmark.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
+import 'package:sheetopia/data/repositories/scores/stroke.dart';
+import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/database/tags_table.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
+
+import '../test_files.dart';
 
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
@@ -57,6 +61,7 @@ void main() {
 
   late Directory tempDir;
   late Database db;
+  late LocalFiles localFiles;
   late ScoresRepository repo;
 
   final timestamp = DateTime.utc(2026, 1, 1);
@@ -68,24 +73,19 @@ void main() {
     ScoreType type = ScoreType.score,
     FileType fileType = FileType.pdf,
     bool fileDownloaded = false,
-    DateTime? metadataUpdatedAt,
-    DateTime? fileUpdatedAt,
-    DateTime? insertedAt,
   }) async {
     await db.managers.scoresTable.create(
       (o) => o(
         id: id,
         title: "Title $id",
-        searchText: " title $id ",
-        fileDownloaded: fileDownloaded,
-        fileType: fileType,
+        searchText: Value(" title $id "),
+        file: testReference(id, fileType),
         lastOpened: Value(timestamp),
-        metadataUpdatedAt: Value(metadataUpdatedAt ?? timestamp),
-        fileUpdatedAt: Value(fileUpdatedAt ?? timestamp),
-        insertedAt: Value(insertedAt ?? timestamp),
+        fileChangedAt: Value(timestamp),
         type: Value(type),
       ),
     );
+    if (fileDownloaded) await holdTestFile(db, testReference(id, fileType));
     for (final instrument in instruments) {
       await db.managers.instrumentsTable.create(
         (o) => o(score: id, instrument: instrument),
@@ -101,10 +101,13 @@ void main() {
     PathProviderPlatform.instance = _FakePathProvider(tempDir.path);
     db = Database(NativeDatabase.memory());
     await db.customStatement("PRAGMA foreign_keys = ON");
+    localFiles = testLocalFiles(db, Directory("${tempDir.path}/files"));
+    await localFiles.start();
     repo = ScoresRepository(
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: _FakePdfValidationService(),
+      localFiles: localFiles,
     );
   });
 
@@ -134,11 +137,9 @@ void main() {
     },
   );
 
-  test("excluding a score from cropping marks it for upload", () async {
+  test("excluding a score from cropping stores the edit", () async {
     await insertScore("a");
-    await db.managers.scoresTable
-        .filter((f) => f.id("a"))
-        .update((o) => o(metadataUploaded: const Value(true)));
+    await forgetEdits(db);
     final updates = repo.updatedScoreIds.first;
 
     await repo.setCropExcluded("a", true);
@@ -146,27 +147,16 @@ void main() {
     expect(await updates, {"a"});
     expect(await repo.getCropExcluded("a"), isTrue);
     expect((await repo.getScore("a"))!.cropExcluded, isTrue);
-    final row = await db.managers.scoresTable
-        .filter((f) => f.id("a"))
-        .getSingle();
-    expect(row.metadataUploaded, isFalse);
-    expect(row.metadataUpdatedAt.isAfter(timestamp), isTrue);
+    expect(await editedRows(db), {"scores a"});
   });
 
-  test("bookmark changes mark the score for upload", () async {
+  test("bookmark changes are announced and store the edit", () async {
     await insertScore("a");
-    Future<void> markUploaded() => db.managers.scoresTable
-        .filter((f) => f.id("a"))
-        .update((o) => o(metadataUploaded: const Value(true)));
-    Future<bool> uploaded() async =>
-        (await db.managers.scoresTable.filter((f) => f.id("a")).getSingle())
-            .metadataUploaded;
-
-    await markUploaded();
+    await forgetEdits(db);
     var updates = repo.updatedScoreIds.first;
     await repo.setBookmark("a", 3, "  Coda ");
     expect(await updates, {"a"});
-    expect(await uploaded(), isFalse);
+    expect(await editedRows(db), {'score_bookmarks ["a",3]'});
 
     await repo.setBookmark("a", 1, "  ");
     expect(await repo.getBookmarks("a"), const [
@@ -174,23 +164,21 @@ void main() {
       ScoreBookmark(page: 3, label: "Coda"),
     ]);
 
-    await markUploaded();
+    await forgetEdits(db);
     await repo.removeBookmark("a", 2);
-    expect(await uploaded(), isTrue);
+    expect(await editedRows(db), isEmpty);
 
     updates = repo.updatedScoreIds.skip(1).first;
     await repo.removeBookmark("a", 3);
     expect(await updates, {"a"});
-    expect(await uploaded(), isFalse);
+    expect(await editedRows(db), {'score_bookmarks ["a",3]'});
     expect(await repo.getBookmarks("a"), const [ScoreBookmark(page: 1)]);
   });
 
-  test("added bookmarks keep existing ones and mark for upload", () async {
+  test("added bookmarks keep existing ones", () async {
     await insertScore("a");
     await repo.setBookmark("a", 2, "Solo");
-    await db.managers.scoresTable
-        .filter((f) => f.id("a"))
-        .update((o) => o(metadataUploaded: const Value(true)));
+    await forgetEdits(db);
     final updates = repo.updatedScoreIds.first;
 
     await repo.addBookmarks("a", const [
@@ -205,10 +193,10 @@ void main() {
       ScoreBookmark(page: 2, label: "Solo"),
       ScoreBookmark(page: 3),
     ]);
-    final row = await db.managers.scoresTable
-        .filter((f) => f.id("a"))
-        .getSingle();
-    expect(row.metadataUploaded, isFalse);
+    expect(await editedRows(db), {
+      'score_bookmarks ["a",0]',
+      'score_bookmarks ["a",3]',
+    });
   });
 
   test("bookmarks of a deleted score are skipped", () async {
@@ -473,76 +461,6 @@ void main() {
     expect((await repo.getScore("c"))!.genres, ["baroque"]);
   });
 
-  test("abandoned exercise scores are deleted with a tombstone", () async {
-    await insertScore("plain");
-    await insertScore("linked", type: ScoreType.exercise);
-    await insertScore("abandoned", type: ScoreType.exercise);
-    await db.managers.exercisesTable.create((o) => o(id: "ex", name: "Ex"));
-    await db.managers.exerciseScoresTable.create(
-      (o) => o(exercise: "ex", score: "linked", position: 0),
-    );
-
-    final deleted = <Set<String>>[];
-    final sub = repo.deletedScoreIds.listen(deleted.add);
-    await repo.deleteAbandonedScores();
-    await Future.delayed(Duration.zero);
-    await sub.cancel();
-
-    expect(await repo.getScore("abandoned"), isNull);
-    expect(await repo.getScore("linked"), isNotNull);
-    expect(await repo.getScore("plain"), isNotNull);
-    expect(deleted, [
-      {"abandoned"},
-    ]);
-    expect((await db.managers.deletedScoresTable.get()).map((d) => d.scoreId), [
-      "abandoned",
-    ]);
-  });
-
-  test("recently modified unlinked exercise scores survive", () async {
-    final recent = DateTime.now().toUtc().subtract(const Duration(minutes: 30));
-    await insertScore(
-      "fresh",
-      type: ScoreType.exercise,
-      metadataUpdatedAt: recent,
-      fileUpdatedAt: recent,
-    );
-    await insertScore(
-      "fresh metadata",
-      type: ScoreType.exercise,
-      metadataUpdatedAt: recent,
-    );
-    await insertScore(
-      "fresh file",
-      type: ScoreType.exercise,
-      fileUpdatedAt: recent,
-    );
-    await insertScore("stale", type: ScoreType.exercise);
-
-    await repo.deleteAbandonedScores();
-
-    expect(await repo.getScore("fresh"), isNotNull);
-    expect(await repo.getScore("fresh metadata"), isNotNull);
-    expect(await repo.getScore("fresh file"), isNotNull);
-    expect(await repo.getScore("stale"), isNull);
-    expect((await db.managers.deletedScoresTable.get()).map((d) => d.scoreId), [
-      "stale",
-    ]);
-  });
-
-  test("old unlinked exercise scores that arrived recently survive", () async {
-    await insertScore(
-      "arrived",
-      type: ScoreType.exercise,
-      insertedAt: DateTime.now().toUtc().subtract(const Duration(minutes: 30)),
-    );
-
-    await repo.deleteAbandonedScores();
-
-    expect(await repo.getScore("arrived"), isNotNull);
-    expect(await db.managers.deletedScoresTable.get(), isEmpty);
-  });
-
   test("a key is stored, filterable and cleared", () async {
     await insertScore("a");
     await insertScore("b");
@@ -618,7 +536,6 @@ void main() {
     expect(row.arranger, "Busoni");
     expect(row.partOf, "Partita");
     expect(row.searchText, " etude bach busoni partita ");
-    expect(row.metadataUploaded, isFalse);
     expect(await repo.getScoreIds(filter: "etude"), ["a"]);
   });
 
@@ -642,15 +559,6 @@ void main() {
     expect(await repo.countScores(type: ScoreType.score), 1);
   });
 
-  test("abandoned scores of an unknown type are kept", () async {
-    await insertScore("future", type: ScoreType.byName("from-the-future"));
-
-    await repo.deleteAbandonedScores();
-
-    expect(await repo.getScore("future"), isNotNull);
-    expect(await db.managers.deletedScoresTable.get(), isEmpty);
-  });
-
   test("a score of an unknown file type round trips through the db", () async {
     await insertScore("future", fileType: FileType.byName("from-the-future"));
 
@@ -658,112 +566,179 @@ void main() {
 
     expect(score.fileType, FileType.byName("from-the-future"));
     expect(score.fileType.isKnown, isFalse);
-    expect(
-      (await repo.scoreFile("future", score.fileType)).path,
-      endsWith("score.from-the-future"),
-    );
   });
 
-  test("a storage name cannot escape the score directory", () async {
-    final dir = (await repo.scoreDir("escape")).path;
-
-    for (final name in ["../../etc/passwd", r"..\..\passwd", "a/b"]) {
-      final file = await repo.scoreFile("escape", FileType.byName(name));
-      expect(file.parent.path, dir);
-    }
-
+  test("a file type cannot add a path to a reference", () {
     expect(fileTypeExtension(FileType.byName("../..")), ".bin");
     expect(fileTypeExtension(FileType.byName("")), ".bin");
   });
 
-  test("a score id cannot escape the scores directory", () async {
-    final victim = Directory("${tempDir.path}/victim");
-    await victim.create();
+  Future<XFile> writeFile(String name, String content) async {
+    final file = File("${tempDir.path}/$name");
+    await file.writeAsString(content);
+    return XFile(file.path);
+  }
 
-    for (final id in ["..", "../victim", r"..\victim", "a/b", "", "."]) {
-      expect(() => repo.scoreDir(id), throwsArgumentError);
-      await repo.cleanupScoreFilesAfterDelete(id);
-    }
+  Future<List<String>> storedFiles() async => [
+    await for (final entry in Directory(
+      "${tempDir.path}/files",
+    ).list(recursive: true))
+      if (entry is File) await entry.readAsString(),
+  ];
 
-    expect(await victim.exists(), isTrue);
-    expect(await (await repo.scoresDir).exists(), isTrue);
+  test("an imported file is stored by its content", () async {
+    final scores = await repo.importAll([
+      await writeFile("Suite.pdf", "%PDF-1.4"),
+      await writeFile("Copy.pdf", "%PDF-1.4"),
+    ], status: ScoreStatus.created);
+
+    expect(scores.map((s) => s.title).toSet(), {"Suite", "Copy"});
+    expect(scores.map((s) => s.fileReference).toSet(), hasLength(1));
+    expect(await scores.first.file!.readAsString(), "%PDF-1.4");
+    expect(await storedFiles(), ["%PDF-1.4"]);
+    expect(await repo.getScoreIds(filter: "suite"), hasLength(1));
   });
 
-  test("changing the file keeps a colliding storage name", () async {
-    await insertScore(
-      "collide",
-      fileType: FileType.byName("PDF"),
-      fileDownloaded: true,
+  test("imported scores wait for their first edit in order", () async {
+    final scores = await repo.importAll([
+      await writeFile("first.pdf", "%PDF-1.4 1"),
+      await writeFile("second.pdf", "%PDF-1.4 2"),
+    ], status: ScoreStatus.needsFirstEdit);
+    final ids = {for (final score in scores) score.title: score.id};
+
+    expect(repo.getNextScoreIdThatNeedsEdit(), ids["first"]);
+    expect(
+      repo.getNextScoreIdThatNeedsEdit(skipId: ids["first"]),
+      ids["second"],
     );
-    await repo.createScoreDir("collide");
-    final existing = await repo.scoreFile("collide", FileType.byName("PDF"));
-    await existing.writeAsString("%PDF-1.4 old");
 
-    final replacement = File("${tempDir.path}/replacement.pdf");
-    await replacement.writeAsString("%PDF-1.4 new");
-    await repo.updateScoreFile("collide", XFile(replacement.path));
+    repo.markEdited(ids["first"]!);
+    expect(repo.getNextScoreIdThatNeedsEdit(), ids["second"]);
 
-    final score = (await repo.getScore("collide"))!;
-    expect(score.fileType, FileType.pdf);
-    expect(await existing.exists(), isTrue);
-    expect(await existing.readAsString(), "%PDF-1.4 new");
+    await repo.deleteScore(ids["second"]!);
+    expect(repo.getNextScoreIdThatNeedsEdit(), isNull);
   });
+
+  test("scores of an exercise that is never saved are deleted", () async {
+    await insertScore("other", type: ScoreType.exercise);
+    final kept = await repo.importAll(
+      [await writeFile("kept.pdf", "%PDF-1.4 1")],
+      status: ScoreStatus.uncreatedParent,
+      type: ScoreType.exercise,
+    );
+    final canceled = await repo.importAll(
+      [await writeFile("canceled.pdf", "%PDF-1.4 2")],
+      status: ScoreStatus.uncreatedParent,
+      type: ScoreType.exercise,
+    );
+    repo.markParentCreated([kept.single.id]);
+    expect((await repo.getScoresWithUncreatedParent()).map((s) => s.id), [
+      canceled.single.id,
+    ]);
+
+    await repo.deleteScoresWithUncreatedParent();
+
+    expect((await repo.getScoreIds()).toSet(), {"other", kept.single.id});
+    expect(await repo.getScoresWithUncreatedParent(), isEmpty);
+  });
+
+  test(
+    "changing the file changes the reference and keeps the old file",
+    () async {
+      final score = (await repo.importAll([
+        await writeFile("score.pdf", "%PDF-1.4 old"),
+      ], status: ScoreStatus.created)).single;
+      await forgetEdits(db);
+
+      await repo.updateScoreFile(
+        score.id,
+        await writeFile("replacement.pdf", "%PDF-1.4 new"),
+      );
+
+      final changed = (await repo.getScore(score.id))!;
+      expect(changed.fileReference, isNot(score.fileReference));
+      expect(await changed.file!.readAsString(), "%PDF-1.4 new");
+      // it is deleted once nothing has used it for a while
+      expect((await storedFiles()).toSet(), {"%PDF-1.4 old", "%PDF-1.4 new"});
+      expect(await editedRows(db), {"scores ${score.id}"});
+    },
+  );
 
   test("an invalid pdf aborts the whole import", () async {
-    final valid = File("${tempDir.path}/valid.pdf");
-    await valid.writeAsString("%PDF-1.4");
-    final invalid = File("${tempDir.path}/fake.pdf");
-    await invalid.writeAsString("not a pdf");
-
     await expectLater(
       repo.importAll([
-        XFile(valid.path),
-        XFile(invalid.path),
+        await writeFile("valid.pdf", "%PDF-1.4"),
+        await writeFile("fake.pdf", "not a pdf"),
       ], status: ScoreStatus.needsFirstEdit),
       throwsA(isA<InvalidPdfException>()),
     );
 
     expect(await db.managers.scoresTable.get(), isEmpty);
-    final scoresDir = Directory("${tempDir.path}/scores");
-    expect(
-      await scoresDir.list(recursive: true).where((e) => e is File).toList(),
-      isEmpty,
-    );
+    expect(await storedFiles(), isEmpty);
+    expect(repo.getNextScoreIdThatNeedsEdit(), isNull);
   });
 
   test("changing to an invalid pdf keeps the old file", () async {
-    await insertScore("keep", fileDownloaded: true);
-    await repo.createScoreDir("keep");
-    final existing = await repo.scoreFile("keep", FileType.pdf);
-    await existing.writeAsString("%PDF-1.4 old");
+    final score = (await repo.importAll([
+      await writeFile("score.pdf", "%PDF-1.4 old"),
+    ], status: ScoreStatus.created)).single;
+    await forgetEdits(db);
 
-    final replacement = File("${tempDir.path}/fake.pdf");
-    await replacement.writeAsString("not a pdf");
     await expectLater(
-      repo.updateScoreFile("keep", XFile(replacement.path)),
+      repo.updateScoreFile(score.id, await writeFile("fake.pdf", "not a pdf")),
       throwsA(isA<InvalidPdfException>()),
     );
 
-    expect(await existing.readAsString(), "%PDF-1.4 old");
-    expect(await existing.parent.list().map((e) => e.path).toList(), [
-      existing.path,
-    ]);
-    final row = await db.managers.scoresTable
-        .filter((f) => f.id("keep"))
-        .getSingle();
-    expect(row.fileUpdatedAt, timestamp);
+    final kept = (await repo.getScore(score.id))!;
+    expect(kept.fileReference, score.fileReference);
+    expect(await kept.file!.readAsString(), "%PDF-1.4 old");
+    expect(await storedFiles(), ["%PDF-1.4 old"]);
+    expect(await editedRows(db), isEmpty);
   });
 
-  test("nothing is deleted when every exercise score is linked", () async {
-    await insertScore("linked", type: ScoreType.exercise);
-    await db.managers.exercisesTable.create((o) => o(id: "ex", name: "Ex"));
-    await db.managers.exerciseScoresTable.create(
-      (o) => o(exercise: "ex", score: "linked", position: 0),
+  test("a file that is not on this device is null", () async {
+    await insertScore("remote");
+    await insertScore("local", fileDownloaded: true);
+
+    expect((await repo.getScore("remote"))!.file, isNull);
+    expect((await repo.getScore("local"))!.file, isNotNull);
+  });
+
+  test("annotations are stored per page", () async {
+    await insertScore("a");
+    Stroke stroke(int color) => Stroke(
+      colorValue: color,
+      width: 0.004,
+      points: const [StrokePoint(x: 0.1, y: 0.2, pressure: 0.5)],
+      outline: const [0.1, 0.2, 0.3, 0.4],
+    );
+    await repo.saveAnnotations("a", {
+      0: [stroke(1)],
+      2: [stroke(2), stroke(3)],
+    });
+    expect(await db.managers.scoreAnnotationsTable.count(), 2);
+
+    await repo.saveAnnotations("a", {
+      0: [],
+      2: [stroke(3)],
+      3: [stroke(4)],
+    });
+
+    final pages = await repo.getAnnotations("a");
+    expect(
+      pages.map(
+        (page, strokes) => MapEntry(page, strokes.map((s) => s.colorValue)),
+      ),
+      {
+        2: [3],
+        3: [4],
+      },
     );
 
-    await repo.deleteAbandonedScores();
-
-    expect(await repo.getScore("linked"), isNotNull);
-    expect(await db.managers.deletedScoresTable.get(), isEmpty);
+    await repo.saveAnnotations("gone", {
+      0: [stroke(1)],
+    });
+    await repo.deleteScore("a");
+    expect(await db.managers.scoreAnnotationsTable.count(), 0);
   });
 }

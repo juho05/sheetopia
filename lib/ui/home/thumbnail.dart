@@ -50,12 +50,12 @@ class _ThumbnailState extends State<Thumbnail> {
   void didUpdateWidget(covariant Thumbnail oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_viewModel.image != null &&
-        oldWidget.score.fileUpdatedAt != widget.score.fileUpdatedAt) {
+        oldWidget.score.fileReference != widget.score.fileReference) {
       FileImage(_viewModel.image!).evict();
     }
     if (oldWidget.score.id != widget.score.id ||
         (oldWidget.score.file == null) != (widget.score.file == null) ||
-        oldWidget.score.fileUpdatedAt != widget.score.fileUpdatedAt) {
+        oldWidget.score.fileReference != widget.score.fileReference) {
       _viewModel.update(
         score: widget.score,
         width: (widget.width * widget.devicePixelRatio).round(),

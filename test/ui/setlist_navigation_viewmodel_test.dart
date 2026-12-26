@@ -21,6 +21,8 @@ import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/setlists/setlist_navigation_viewmodel.dart';
 
+import '../test_files.dart';
+
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
   final String root;
@@ -53,17 +55,15 @@ void main() {
       (o) => o(
         id: id,
         title: "Title $id",
-        searchText: "title $id",
-        fileDownloaded: downloaded,
-        fileType: fileType,
+        searchText: Value("title $id"),
+        file: testReference(id, fileType),
       ),
     );
+    if (downloaded) await holdTestFile(db, testReference(id, fileType));
   }
 
   Future<void> markDownloaded(String id) async {
-    await db.managers.scoresTable
-        .filter((f) => f.id(id))
-        .update((o) => o(fileDownloaded: const Value(true)));
+    await holdTestFile(db, testReference(id));
     scoresRepo.remoteChangedScores({id});
   }
 
@@ -94,6 +94,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = SetlistsRepository(db: db, scoresRepo: scoresRepo);
     setlistId = (await repo.createSetlist(name: "Set")).id;
@@ -119,13 +120,13 @@ void main() {
     await insertScore("a");
     await insertScore("b", downloaded: false);
     await insertScore("c");
-    await repo.addScores(setlistId, ["a", "b", "c", "missing"]);
+    await repo.addScores(setlistId, ["a", "b", "c", "b"]);
 
     final nav = await navigationFor();
     expect(nav.position, 0);
 
     expect(nav.next(), isTrue);
-    expect(nav.position, 2, reason: "b has no file, missing has no row");
+    expect(nav.position, 2, reason: "b has no file");
     expect(nav.next(), isFalse, reason: "must not wrap");
     expect(nav.position, 2);
 

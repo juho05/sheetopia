@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:drift/drift.dart';
@@ -16,6 +17,7 @@ import 'package:sheetopia/data/repositories/scores/score.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/setlists/setlist.dart';
 import 'package:sheetopia/data/services/database/database.dart';
+import 'package:sheetopia/utils/fractional_index.dart';
 
 class SetlistsRepository {
   final Database _db;
@@ -32,7 +34,10 @@ class SetlistsRepository {
       .map((event) => event.changed);
 
   SetlistsRepository({required this._db, required this._scoresRepo}) {
-    _scoresRepo.deletedScoreIds.listen(removeDeletedScoreEntries);
+    _scoresRepo.deletedFrom.listen((parents) {
+      if (parents.setlists.isEmpty) return;
+      _updatedSetlistIds.add((changed: parents.setlists, needsUpload: true));
+    });
   }
 
   Future<List<Setlist>> getSetlists({String filter = ""}) async {
@@ -45,12 +50,7 @@ class SetlistsRepository {
               useColumns: false,
             ),
           ])
-          ..addColumns([
-            _db.setlistsTable.id,
-            _db.setlistsTable.name,
-            _db.setlistsTable.updatedAt,
-            count,
-          ])
+          ..addColumns([_db.setlistsTable.id, _db.setlistsTable.name, count])
           ..groupBy([_db.setlistsTable.id])
           ..orderBy([
             OrderingTerm.asc(_db.setlistsTable.name.lower()),
@@ -64,7 +64,6 @@ class SetlistsRepository {
           (row) => Setlist(
             id: row.read(_db.setlistsTable.id)!,
             name: row.read(_db.setlistsTable.name)!,
-            updatedAt: row.read(_db.setlistsTable.updatedAt)!.toUtc(),
             entryCount: row.read(count)!,
           ),
         )
@@ -85,30 +84,32 @@ class SetlistsRepository {
 
     final query =
         _db.select(_db.setlistEntriesTable).join([
-            leftOuterJoin(
+            innerJoin(
               _db.scoresTable,
               _db.scoresTable.id.equalsExp(_db.setlistEntriesTable.score),
             ),
           ])
           ..where(_db.setlistEntriesTable.setlist.equals(id))
-          ..orderBy([OrderingTerm.asc(_db.setlistEntriesTable.position)]);
+          ..orderBy([
+            OrderingTerm.asc(_db.setlistEntriesTable.position),
+            OrderingTerm.asc(_db.setlistEntriesTable.id),
+          ]);
 
-    final entries = <SetlistEntry>[];
-    for (final row in await query.get()) {
-      final entry = row.readTable(_db.setlistEntriesTable);
-      final score = row.readTableOrNull(_db.scoresTable);
-      entries.add(
+    final rows = [
+      for (final row in await query.get()) row.readTable(_db.scoresTable),
+    ];
+    final files = await _scoresRepo.filesOf(rows.map((score) => score.file));
+    final entries = [
+      for (final score in rows)
         SetlistEntry(
-          scoreId: entry.score,
-          score: score == null ? null : await _entryScore(score),
+          scoreId: score.id,
+          score: _entryScore(score, files[score.file]),
         ),
-      );
-    }
+    ];
 
     return Setlist(
       id: setlist.id,
       name: setlist.name,
-      updatedAt: setlist.updatedAt.toUtc(),
       entryCount: entries.length,
       entries: entries,
     );
@@ -117,7 +118,7 @@ class SetlistsRepository {
   // Tags, genres and instruments are left empty: the setlist views only show
   // title, composer and the thumbnail, and the play view refetches the full
   // score through ScoresRepository.getScore.
-  Future<Score> _entryScore(ScoresTableData score) async {
+  Score _entryScore(ScoresTableData score, File? file) {
     return Score(
       id: score.id,
       title: score.title,
@@ -129,17 +130,12 @@ class SetlistsRepository {
       sourceLink: score.sourceLink,
       difficulty: Difficulty.fromLevel(score.difficulty),
       notes: score.notes,
-      annotations: score.annotations,
       genres: const [],
       instruments: const [],
       tags: const [],
       type: score.type,
-      metadataUpdatedAt: score.metadataUpdatedAt.toUtc(),
-      fileUpdatedAt: score.fileUpdatedAt.toUtc(),
-      fileType: score.fileType,
-      file: score.fileDownloaded
-          ? await _scoresRepo.scoreFile(score.id, score.fileType)
-          : null,
+      fileReference: score.file,
+      file: file,
       processingVersion: score.processingVersion,
       backgroundColor: score.backgroundColor != null
           ? Color(score.backgroundColor!)
@@ -150,31 +146,16 @@ class SetlistsRepository {
 
   Future<Setlist> createSetlist({required String name}) async {
     final setlist = await _db.managers.setlistsTable.createReturning(
-      (o) => o(
-        id: _db.newId(),
-        name: name,
-        updatedAt: Value(DateTime.now().toUtc()),
-      ),
+      (o) => o(id: _db.newId(), name: name),
     );
     _updatedSetlistIds.add((changed: {setlist.id}, needsUpload: true));
-    return Setlist(
-      id: setlist.id,
-      name: setlist.name,
-      updatedAt: setlist.updatedAt.toUtc(),
-      entryCount: 0,
-    );
+    return Setlist(id: setlist.id, name: setlist.name, entryCount: 0);
   }
 
   Future<void> renameSetlist(String id, String name) async {
     await _db.managers.setlistsTable
         .filter((f) => f.id(id))
-        .update(
-          (o) => o(
-            name: Value(name),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
-          ),
-        );
+        .update((o) => o(name: Value(name)));
     _updatedSetlistIds.add((changed: {id}, needsUpload: true));
   }
 
@@ -187,20 +168,24 @@ class SetlistsRepository {
     final copyId = _db.newId();
     await _db.transaction(() async {
       await _db.managers.setlistsTable.create(
-        (o) => o(
-          id: copyId,
-          name: name ?? "${source.name} (copy)",
-          updatedAt: Value(DateTime.now().toUtc()),
-        ),
+        (o) => o(id: copyId, name: name ?? "${source.name} (copy)"),
       );
       final query = _db.select(_db.setlistEntriesTable)
         ..where((t) => t.setlist.equals(id))
-        ..orderBy([(t) => OrderingTerm.asc(t.position)]);
+        ..orderBy([
+          (t) => OrderingTerm.asc(t.position),
+          (t) => OrderingTerm.asc(t.id),
+        ]);
       final entries = await query.get();
       if (entries.isEmpty) return;
       await _db.managers.setlistEntriesTable.bulkCreate(
-        (o) => entries.indexed.map(
-          (e) => o(setlist: copyId, score: e.$2.score, position: e.$1),
+        (o) => entries.map(
+          (e) => o(
+            id: _db.newId(),
+            setlist: copyId,
+            score: e.score,
+            position: e.position,
+          ),
         ),
       );
     });
@@ -223,16 +208,6 @@ class SetlistsRepository {
     if (ids.isEmpty) return;
     await _db.transaction(() async {
       await _db.managers.setlistsTable.filter((f) => f.id.isIn(ids)).delete();
-      await _db.managers.deletedSetlistsTable.bulkCreate(
-        (o) => ids.map(
-          (id) => o(setlistId: id, deletedAt: Value(DateTime.now().toUtc())),
-        ),
-        onConflict: DoUpdate.withExcluded(
-          (old, excluded) => DeletedSetlistsTableCompanion.custom(
-            deletedAt: excluded.deletedAt,
-          ),
-        ),
-      );
     });
     _updatedSetlistIds.add((changed: ids, needsUpload: true));
   }
@@ -244,102 +219,59 @@ class SetlistsRepository {
       final query = _db.selectOnly(_db.setlistEntriesTable)
         ..addColumns([maxPosition])
         ..where(_db.setlistEntriesTable.setlist.equals(setlistId));
-      final start = ((await query.getSingle()).read(maxPosition) ?? -1) + 1;
+      final last = (await query.getSingle()).read(maxPosition);
+      final positions = keysAfter(last, scoreIds.length);
       await _db.managers.setlistEntriesTable.bulkCreate(
         (o) => scoreIds.indexed.map(
-          (e) => o(setlist: setlistId, score: e.$2, position: start + e.$1),
+          (e) => o(
+            id: _db.newId(),
+            setlist: setlistId,
+            score: e.$2,
+            position: positions[e.$1],
+          ),
         ),
       );
-      await _touch(setlistId);
     });
     _updatedSetlistIds.add((changed: {setlistId}, needsUpload: true));
   }
 
   Future<void> removeEntry(String setlistId, int index) async {
-    await _rewriteEntries(setlistId, (scoreIds) => scoreIds.removeAt(index));
-  }
-
-  Future<void> moveEntry(String setlistId, int from, int to) async {
-    await _rewriteEntries(
-      setlistId,
-      (scoreIds) => scoreIds.insert(to, scoreIds.removeAt(from)),
-    );
-  }
-
-  Future<void> _rewriteEntries(
-    String setlistId,
-    void Function(List<String> scoreIds) mutate,
-  ) async {
     await _db.transaction(() async {
-      final query = _db.select(_db.setlistEntriesTable)
-        ..where((t) => t.setlist.equals(setlistId))
-        ..orderBy([(t) => OrderingTerm.asc(t.position)]);
-      final scoreIds = (await query.get()).map((e) => e.score).toList();
-      mutate(scoreIds);
+      final entry = (await _orderedEntries(setlistId))[index];
       await _db.managers.setlistEntriesTable
-          .filter((f) => f.setlist.id(setlistId))
+          .filter((f) => f.id(entry.id))
           .delete();
-      await _db.managers.setlistEntriesTable.bulkCreate(
-        (o) => scoreIds.indexed.map(
-          (e) => o(setlist: setlistId, score: e.$2, position: e.$1),
-        ),
-      );
-      await _touch(setlistId);
     });
     _updatedSetlistIds.add((changed: {setlistId}, needsUpload: true));
   }
 
-  Future<void> removeDeletedScoreEntries(Set<String> scoreIds) async {
-    if (scoreIds.isEmpty) return;
-    final affected = <String>{};
+  Future<void> moveEntry(String setlistId, int from, int to) async {
     await _db.transaction(() async {
-      final setlist = _db.setlistEntriesTable.setlist;
-      final query = _db.selectOnly(_db.setlistEntriesTable, distinct: true)
-        ..addColumns([setlist])
-        ..where(_db.setlistEntriesTable.score.isIn(scoreIds));
-      affected.addAll((await query.get()).map((row) => row.read(setlist)!));
-      if (affected.isEmpty) return;
-      await _db.managers.setlistEntriesTable
-          .filter((f) => f.score.isIn(scoreIds))
-          .delete();
-      await _db.managers.setlistsTable
-          .filter((f) => f.id.isIn(affected))
-          .update(
-            (o) => o(
-              updatedAt: Value(DateTime.now().toUtc()),
-              uploaded: const Value(false),
-            ),
-          );
+      final entries = await _orderedEntries(setlistId);
+      entries.insert(to, entries.removeAt(from));
+      final positions = keysAfter(null, entries.length);
+      for (final (i, entry) in entries.indexed) {
+        if (entry.position == positions[i]) continue;
+        await _db.managers.setlistEntriesTable
+            .filter((f) => f.id(entry.id))
+            .update((o) => o(position: Value(positions[i])));
+      }
     });
-    if (affected.isEmpty) return;
-    _updatedSetlistIds.add((changed: affected, needsUpload: true));
+    _updatedSetlistIds.add((changed: {setlistId}, needsUpload: true));
   }
 
-  Future<void> deleteAllSetlists() async {
-    final wiped = <String>{};
-    await _db.transaction(() async {
-      wiped.addAll(await _db.managers.setlistsTable.map((s) => s.id).get());
-      await _db.managers.setlistEntriesTable.delete();
-      await _db.managers.setlistsTable.delete();
-      await _db.managers.deletedSetlistsTable.delete();
-    });
-    if (wiped.isEmpty) return;
-    _updatedSetlistIds.add((changed: wiped, needsUpload: false));
+  Future<List<SetlistEntriesTableData>> _orderedEntries(String setlistId) {
+    final query = _db.select(_db.setlistEntriesTable)
+      ..where((t) => t.setlist.equals(setlistId))
+      ..orderBy([
+        (t) => OrderingTerm.asc(t.position),
+        (t) => OrderingTerm.asc(t.id),
+      ]);
+    return query.get();
   }
 
   void remoteChangedSetlists(Set<String> setlistIds) {
     if (setlistIds.isEmpty) return;
     _updatedSetlistIds.add((changed: setlistIds, needsUpload: false));
-  }
-
-  Future<void> _touch(String setlistId) async {
-    await _db.managers.setlistsTable
-        .filter((f) => f.id(setlistId))
-        .update(
-          (o) => o(
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
-          ),
-        );
   }
 }

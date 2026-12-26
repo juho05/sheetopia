@@ -25,6 +25,8 @@ import 'package:sheetopia/ui/common/rounded_list_tile.dart';
 import 'package:sheetopia/ui/common/sheetopia_dialog.dart';
 import 'package:sheetopia/ui/practice/exercises_page.dart';
 
+import '../test_files.dart';
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -58,6 +60,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
   });

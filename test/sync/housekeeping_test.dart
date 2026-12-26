@@ -178,7 +178,7 @@ void main() {
     test("are never taken from an import", () async {
       for (final importFirst in [true, false]) {
         final a = await world.device();
-        await a.files.import(await a.newSource([1]));
+        await a.files.import(await a.newSource([1]), extension: ".pdf");
         final second = await a.beside();
         world.wait(const Duration(days: 4));
         await Future.wait([

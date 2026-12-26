@@ -22,6 +22,8 @@ import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/practice/routine_play_viewmodel.dart';
 
+import '../test_files.dart';
+
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
   final String root;
@@ -53,12 +55,12 @@ void main() {
       (o) => o(
         id: id,
         title: "Title $id",
-        searchText: "title $id",
-        fileDownloaded: downloaded,
-        fileType: fileType,
+        searchText: Value("title $id"),
+        file: testReference(id, fileType),
         type: const Value(ScoreType.exercise),
       ),
     );
+    if (downloaded) await holdTestFile(db, testReference(id, fileType));
   }
 
   Future<String> createExercise(String name, List<String> scoreIds) {
@@ -134,6 +136,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
   });
@@ -372,11 +375,12 @@ void main() {
   test("a default score that is not linked falls back to the first", () async {
     await insertScore("a");
     await insertScore("b");
+    await insertScore("elsewhere");
     final scales = await createExercise("Scales", ["a", "b"]);
     final routineId = await createRoutine(
       "Warmup",
       [scales],
-      defaultScoreIds: ["gone"],
+      defaultScoreIds: ["elsewhere"],
     );
 
     final viewModel = await viewModelFor(routineId);

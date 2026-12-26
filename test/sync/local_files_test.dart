@@ -61,7 +61,11 @@ void main() {
       final hash = sha256.convert(bytes).toString();
       final original = await source(bytes);
 
-      final reference = await files.import(original, write: insertScore);
+      final reference = await files.import(
+        original,
+        extension: ".pdf",
+        write: insertScore,
+      );
 
       expect(reference, "$hash.pdf");
       expect(LocalFiles.hashOf(reference), hash);
@@ -79,54 +83,66 @@ void main() {
 
   test("importing a file again keeps the one that is there", () async {
     final pdf = await source([1, 2, 3]);
-    final hash = LocalFiles.hashOf(await files.import(pdf));
+    final hash = LocalFiles.hashOf(await files.import(pdf, extension: ".pdf"));
     final stored = files.file(hash);
     final modified = DateTime(2020);
     await stored.setLastModified(modified);
     await (db.update(db.localBlobsTable))
         .write(const LocalBlobsTableCompanion(unusedSince: Value(1)));
 
-    await files.import(pdf);
+    await files.import(pdf, extension: ".pdf");
     expect(await stored.lastModified(), modified, reason: "it can be open");
     expect(await names(), [hash]);
     expect((await blob(hash))!.unusedSince, isNull);
 
     await stored.writeAsBytes([1]);
-    await files.import(pdf);
+    await files.import(pdf, extension: ".pdf");
     expect(await stored.readAsBytes(), [1, 2, 3], reason: "it was damaged");
   });
 
   test("an import whose row fails can be repeated", () async {
     final pdf = await source([1, 2, 3]);
     await expectLater(
-      files.import(pdf, write: (_) => throw const FormatException()),
+      files.import(
+        pdf,
+        extension: ".pdf",
+        write: (_) => throw const FormatException(),
+      ),
       throwsFormatException,
     );
     expect(await db.managers.localBlobsTable.get(), isEmpty);
 
-    final reference = await files.import(pdf, write: insertScore);
+    final reference = await files.import(
+      pdf,
+      extension: ".pdf",
+      write: insertScore,
+    );
     expect(await names(), [LocalFiles.hashOf(reference)]);
     expect((await blob(LocalFiles.hashOf(reference)))!.held, true);
   });
 
-  test("the extension comes from the name or the first bytes", () async {
-    Future<String> extension(String name, String content) async =>
-        path.extension(
-          await files.import(await source(content.codeUnits, name: name)),
-        );
-    expect(await extension("a.PDF", "x"), ".pdf");
-    expect(await extension("b.1.png", "%PDF-1.7"), ".png");
-    expect(await extension("shared", "%PDF-1.7"), ".pdf");
-    expect(await extension("odd.p d", "%PDF-1.7"), ".pdf");
-    expect(await extension("unknown", "x"), ".bin");
+  test("the name of an imported file does not matter", () async {
+    final hash = sha256.convert([1]).toString();
+    for (final name in ["score.png", "shared"]) {
+      final original = await source([1], name: name);
+      expect(await files.import(original, extension: ".pdf"), "$hash.pdf");
+    }
   });
 
   group("at launch", () {
     test("the folder decides what is held", () async {
-      final kept = LocalFiles.hashOf(await files.import(await source([1])));
-      final lost = LocalFiles.hashOf(await files.import(await source([2])));
-      final cut = LocalFiles.hashOf(await files.import(await source([3, 3])));
-      final found = LocalFiles.hashOf(await files.import(await source([4])));
+      final kept = LocalFiles.hashOf(
+        await files.import(await source([1]), extension: ".pdf"),
+      );
+      final lost = LocalFiles.hashOf(
+        await files.import(await source([2]), extension: ".pdf"),
+      );
+      final cut = LocalFiles.hashOf(
+        await files.import(await source([3, 3]), extension: ".pdf"),
+      );
+      final found = LocalFiles.hashOf(
+        await files.import(await source([4]), extension: ".pdf"),
+      );
       await (db.update(db.localBlobsTable)).write(
         const LocalBlobsTableCompanion(
           upload: Value("upload"),
@@ -154,7 +170,7 @@ void main() {
         });
       }
 
-      await files.import(await source([3, 3]));
+      await files.import(await source([3, 3]), extension: ".pdf");
       expect((await blob(cut))!.held, true);
     });
 
@@ -201,7 +217,7 @@ void main() {
     await expectNext(LocalFileState.updateRequired);
     await list("id.1.raw");
     await expectNext(LocalFileState.downloading);
-    await files.import(pdf);
+    await files.import(pdf, extension: ".pdf");
     await expectNext(LocalFileState.held);
     expect(states.length, 5);
   });

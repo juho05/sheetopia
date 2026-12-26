@@ -8,16 +8,11 @@
 
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
-import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:sheetopia/data/repositories/sync/sync_registry.dart';
+import 'package:sheetopia/data/repositories/sync/sync_tables.dart';
 import 'package:sheetopia/data/services/database/blob_registry.dart';
-import 'package:sheetopia/data/services/database/deleted_exercise_categories_table.dart';
-import 'package:sheetopia/data/services/database/deleted_exercises_table.dart';
-import 'package:sheetopia/data/services/database/deleted_practice_records_table.dart';
-import 'package:sheetopia/data/services/database/deleted_practice_routines_table.dart';
-import 'package:sheetopia/data/services/database/deleted_scores_table.dart';
-import 'package:sheetopia/data/services/database/deleted_tags_table.dart';
 import 'package:sheetopia/data/services/database/duration_converter.dart';
 import 'package:sheetopia/data/services/database/exercise_categories_table.dart';
 import 'package:sheetopia/data/services/database/exercises_table.dart';
@@ -30,9 +25,11 @@ import 'package:sheetopia/data/services/database/log_level_converter.dart';
 import 'package:sheetopia/data/services/database/log_message.dart';
 import 'package:sheetopia/data/services/database/practice_records_table.dart';
 import 'package:sheetopia/data/services/database/practice_routines_table.dart';
+import 'package:sheetopia/data/services/database/score_annotations_table.dart';
 import 'package:sheetopia/data/services/database/score_bookmarks_table.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/database/setlists_table.dart';
+import 'package:sheetopia/data/services/database/staged_exercise_files_table.dart';
 import 'package:sheetopia/data/services/database/sync_dirty.dart';
 import 'package:sheetopia/data/services/database/sync_peers.dart';
 import 'package:sheetopia/data/services/database/sync_rows.dart';
@@ -41,6 +38,7 @@ import 'package:sheetopia/data/services/database/tags_table.dart';
 import 'package:sheetopia/data/services/sync/models/next_head.dart';
 import 'package:sheetopia/data/services/sync/models/sync_archive.dart';
 import 'package:sheetopia/data/services/sync/models/sync_file.dart';
+import 'package:sqlite3/common.dart' show CommonDatabase;
 import 'package:uuid/uuid.dart';
 
 import 'database.steps.dart';
@@ -67,12 +65,9 @@ class DatabaseDowngradeException implements Exception {
     TagsTable,
     ScoreTagsTable,
     KeyValueTable,
-    DeletedTagsTable,
-    DeletedScoresTable,
     LogMessageTable,
     SetlistsTable,
     SetlistEntriesTable,
-    DeletedSetlistsTable,
     ExerciseCategoriesTable,
     ExercisesTable,
     ExerciseScoresTable,
@@ -80,11 +75,9 @@ class DatabaseDowngradeException implements Exception {
     PracticeRoutinesTable,
     PracticeRoutineEntriesTable,
     PracticeRecordsTable,
-    DeletedExerciseCategoriesTable,
-    DeletedExercisesTable,
-    DeletedPracticeRoutinesTable,
-    DeletedPracticeRecordsTable,
     ScoreBookmarksTable,
+    ScoreAnnotationsTable,
+    StagedExerciseFilesTable,
     SyncRowsTable,
     SyncDirtyTable,
     SyncPeersTable,
@@ -100,6 +93,8 @@ class Database extends _$Database {
   int get schemaVersion => 23;
 
   DatabaseDowngradeException? _downgrade;
+
+  late final SyncRegistry syncRegistry;
 
   Future<void> open() async {
     try {
@@ -118,8 +113,6 @@ class Database extends _$Database {
     onCreate: (m) => transaction(() async {
       await m.createAll();
       await into(syncStateTable).insert(const SyncStateTableCompanion());
-      // Drift writes the version only after beforeOpen. If the app was killed
-      // before that, it would create everything again and fail.
       await customStatement("PRAGMA user_version = $schemaVersion");
     }),
     onUpgrade: (m, from, to) async {
@@ -127,8 +120,9 @@ class Database extends _$Database {
         throw _downgrade = DatabaseDowngradeException(from: from, to: to);
       }
       await customStatement("PRAGMA foreign_keys = OFF");
-      await transaction(
-        () async => m.runMigrationSteps(
+      await transaction(() async {
+        await SyncRegistry.dropTriggers(this);
+        await m.runMigrationSteps(
           from: from,
           to: to,
           steps: migrationSteps(
@@ -301,50 +295,50 @@ class Database extends _$Database {
               await m.createTable(schema.scoreBookmarks);
             },
             from22To23: (m, schema) async {
-              await m.createTable(schema.syncRows);
-              await m.createIndex(schema.syncRowsFiles);
-              await m.createIndex(schema.syncRowsSeq);
-              await m.createIndex(schema.syncRowsIncomplete);
-              await m.createTable(schema.syncDirty);
-              await m.createTable(schema.syncPeers);
-              await m.createTable(schema.syncState);
-              await customStatement("INSERT INTO _sync_state DEFAULT VALUES");
-              await m.createTable(schema.localBlobs);
-              await m.createTable(schema.blobRegistry);
+              // TODO move the library, see plans/syncv2/07-migration.md
+              throw UnsupportedError(
+                "This development version cannot open an existing library yet",
+              );
             },
           ),
-        ),
-      );
-      if (kDebugMode) {
-        // Fail if the migration broke foreign keys
-        final wrongForeignKeys = await customSelect(
-          'PRAGMA foreign_key_check',
-        ).get();
-        assert(
-          wrongForeignKeys.isEmpty,
-          '${wrongForeignKeys.map((e) => e.data)}',
         );
-      }
-
+        await _checkForeignKeys();
+      });
       await customStatement("PRAGMA foreign_keys = ON");
     },
     beforeOpen: (details) async {
       await customStatement("PRAGMA foreign_keys = ON");
       await customStatement("PRAGMA journal_mode = WAL");
-      await customStatement("PRAGMA busy_timeout = 5000");
+      // migration tests stop at older versions
+      if (details.versionNow != schemaVersion) return;
+      syncRegistry = await SyncRegistry.load(this, syncTables);
+      await syncRegistry.createTriggers(this);
     },
   );
+
+  Future<void> _checkForeignKeys() async {
+    final violations = await customSelect("PRAGMA foreign_key_check").get();
+    if (violations.isEmpty) return;
+    throw StateError(
+      "The migration broke foreign keys: "
+      "${violations.take(10).map((row) => row.data).join(", ")}",
+    );
+  }
 
   static QueryExecutor _openConnection() {
     var db = driftDatabase(
       name: 'sheetopia_database',
       native: const DriftNativeOptions(
         databaseDirectory: getApplicationSupportDirectory,
+        setup: _setUpConnection,
       ),
     );
     db = db.interceptWith(LogInterceptor());
     return db;
   }
+
+  static void _setUpConnection(CommonDatabase raw) =>
+      raw.execute("PRAGMA busy_timeout = 5000");
 
   Future<void> clearProcessingResult(String scoreId) {
     return managers.scoresTable

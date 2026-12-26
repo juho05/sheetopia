@@ -25,6 +25,8 @@ import 'package:sheetopia/ui/setlists/bulk_edit/setlists_bulk_edit_menu.dart';
 import 'package:sheetopia/ui/setlists/setlists_view.dart';
 import 'package:sheetopia/ui/setlists/setlists_viewmodel.dart';
 
+import '../test_files.dart';
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -48,6 +50,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = SetlistsRepository(db: db, scoresRepo: scoresRepo);
     selection = SelectionModel();

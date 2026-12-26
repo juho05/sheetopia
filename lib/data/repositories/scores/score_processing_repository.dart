@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:sheetopia/data/repositories/logger/log.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
+import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/score_processing/score_processing_service.dart';
@@ -23,7 +24,7 @@ class ScoreProcessingRepository {
   final List<StreamSubscription> _subscriptions = [];
 
   // file versions that failed in this session, retried once the file changes
-  final Map<String, DateTime> _failed = {};
+  final Map<String, String> _failed = {};
 
   Future<void>? _run;
   bool _rerun = false;
@@ -66,7 +67,7 @@ class ScoreProcessingRepository {
         while (!_disposed) {
           final next = await _nextUnprocessed();
           if (next == null) break;
-          await _processScore(next.id, next.fileUpdatedAt);
+          await _processScore(next.id, next.file);
         }
       } while (_rerun && !_disposed);
     } catch (e, st) {
@@ -76,13 +77,20 @@ class ScoreProcessingRepository {
     }
   }
 
-  Future<({String id, DateTime fileUpdatedAt})?> _nextUnprocessed() async {
+  Future<({String id, String file})?> _nextUnprocessed() async {
     final s = _db.scoresTable;
+    final blobs = _db.localBlobsTable;
     final q = _db.selectOnly(s)
-      ..addColumns([s.id, s.fileUpdatedAt])
+      ..addColumns([s.id, s.file])
       ..where(
-        s.fileType.equals(FileType.pdf.name) &
-            s.fileDownloaded.isValue(true) &
+        s.file.like("%${fileTypeExtension(FileType.pdf)}") &
+            s.file
+                .substr(1, LocalFiles.hashLength)
+                .isInQuery(
+                  _db.selectOnly(blobs)
+                    ..addColumns([blobs.hash])
+                    ..where(blobs.held),
+                ) &
             (s.processingVersion.isNull() |
                 s.processingVersion.isSmallerThanValue(
                   currentProcessingVersion,
@@ -93,30 +101,30 @@ class ScoreProcessingRepository {
     if (_failed.isNotEmpty) q.where(s.id.isNotIn(_failed.keys));
     final row = await q.getSingleOrNull();
     if (row == null) return null;
-    return (id: row.read(s.id)!, fileUpdatedAt: row.read(s.fileUpdatedAt)!);
+    return (id: row.read(s.id)!, file: row.read(s.file)!);
   }
 
-  Future<void> _processScore(String id, DateTime fileUpdatedAt) async {
+  Future<void> _processScore(String id, String reference) async {
     final stopwatch = Stopwatch()..start();
     final ScoreProcessingResult result;
     try {
-      final file = await _scoresRepo.scoreFile(id, FileType.pdf);
-      result = await _service.processPdf(file.path);
+      final files = await _scoresRepo.filesOf([reference]);
+      result = await _service.processPdf(files[reference]!.path);
     } catch (e, st) {
       if (_disposed) return;
       Log.error("Failed to process file of score $id", e: e, st: st);
-      _failed[id] = fileUpdatedAt;
+      _failed[id] = reference;
       return;
     }
 
     final saved = await _db.transaction(() async {
       final current =
           await (_db.selectOnly(_db.scoresTable)
-                ..addColumns([_db.scoresTable.fileUpdatedAt])
+                ..addColumns([_db.scoresTable.file])
                 ..where(_db.scoresTable.id.equals(id)))
-              .map((row) => row.read(_db.scoresTable.fileUpdatedAt))
+              .map((row) => row.read(_db.scoresTable.file))
               .getSingleOrNull();
-      if (current != fileUpdatedAt) return false;
+      if (current != reference) return false;
       await _db.managers.scoresTable
           .filter((f) => f.id(id))
           .update(
@@ -144,13 +152,13 @@ class ScoreProcessingRepository {
     if (_failed.isEmpty) return;
     final rows =
         await (_db.selectOnly(_db.scoresTable)
-              ..addColumns([_db.scoresTable.id, _db.scoresTable.fileUpdatedAt])
+              ..addColumns([_db.scoresTable.id, _db.scoresTable.file])
               ..where(_db.scoresTable.id.isIn(_failed.keys)))
             .get();
     final current = {
       for (final row in rows)
-        row.read(_db.scoresTable.id)!: row.read(_db.scoresTable.fileUpdatedAt),
+        row.read(_db.scoresTable.id)!: row.read(_db.scoresTable.file),
     };
-    _failed.removeWhere((id, fileUpdatedAt) => current[id] != fileUpdatedAt);
+    _failed.removeWhere((id, reference) => current[id] != reference);
   }
 }

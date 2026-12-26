@@ -42,14 +42,14 @@ class EditScoreViewModel extends ChangeNotifier {
   }
 
   Future<void> _load(String? scoreId) async {
-    scoreId ??= await _repo.getNextScoreIdThatNeedsEdit();
+    scoreId ??= _repo.getNextScoreIdThatNeedsEdit();
     if (scoreId == null) return;
 
     final score = await _repo.getScore(scoreId);
     _score = score;
 
     if (isImport) {
-      _nextImportId = await _repo.getNextScoreIdThatNeedsEdit(skipId: scoreId);
+      _nextImportId = _repo.getNextScoreIdThatNeedsEdit(skipId: scoreId);
     }
 
     notifyListeners();
@@ -80,7 +80,7 @@ class EditScoreViewModel extends ChangeNotifier {
     if (!hasNext) return;
     _updatedScoresSub?.cancel();
     _updatedScoresSub = null;
-    await _repo.updateScoreStatus([score!.id]);
+    _repo.markEdited(score!.id);
 
     final scoreId = _nextImportId!;
     _nextImportId = null;
@@ -105,7 +105,7 @@ class EditScoreViewModel extends ChangeNotifier {
   void dispose() {
     _updatedScoresSub?.cancel();
     if (score != null) {
-      _repo.updateScoreStatus([score!.id]);
+      _repo.markEdited(score!.id);
     }
     super.dispose();
   }

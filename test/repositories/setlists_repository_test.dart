@@ -16,9 +16,10 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/setlists/setlists_repository.dart';
 import 'package:sheetopia/data/services/database/database.dart';
-import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
+
+import '../test_files.dart';
 
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
@@ -48,18 +49,18 @@ void main() {
         id: id,
         title: "Title $id",
         composer: Value("Composer $id"),
-        searchText: "title $id",
-        fileDownloaded: downloaded,
-        fileType: FileType.pdf,
+        searchText: Value("title $id"),
+        file: testReference(id),
       ),
     );
+    if (downloaded) await holdTestFile(db, testReference(id));
   }
 
-  Future<List<int>> positionsOf(String setlistId) async {
+  Future<List<SetlistEntriesTableData>> entriesOf(String setlistId) {
     final query = db.select(db.setlistEntriesTable)
       ..where((t) => t.setlist.equals(setlistId))
       ..orderBy([(t) => OrderingTerm.asc(t.position)]);
-    return (await query.get()).map((e) => e.position).toList();
+    return query.get();
   }
 
   setUp(() async {
@@ -71,6 +72,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = SetlistsRepository(db: db, scoresRepo: scoresRepo);
   });
@@ -102,32 +104,30 @@ void main() {
     );
   });
 
-  test("entryCount counts rows that do not resolve locally", () async {
+  test("entryCount counts scores without a local file", () async {
     final setlist = await repo.createSetlist(name: "Set");
     await insertScore("a");
-    await repo.addScores(setlist.id, ["a", "missing", "a"]);
+    await insertScore("b", downloaded: false);
+    await repo.addScores(setlist.id, ["a", "b", "a"]);
     expect((await repo.getSetlists()).single.entryCount, 3);
   });
 
-  test("getSetlist keeps unresolved entries at their position", () async {
+  test("getSetlist keeps entries without a local file", () async {
     final setlist = await repo.createSetlist(name: "Set");
     await insertScore("a");
     await insertScore("c", downloaded: false);
-    await repo.addScores(setlist.id, ["a", "missing", "c"]);
+    await repo.addScores(setlist.id, ["a", "c"]);
 
     final full = (await repo.getSetlist(setlist.id))!;
-    expect(full.entries.map((e) => e.scoreId), ["a", "missing", "c"]);
-    expect(full.entryCount, 3);
+    expect(full.entries.map((e) => e.scoreId), ["a", "c"]);
+    expect(full.entryCount, 2);
 
     expect(full.entries[0].score, isNotNull);
     expect(full.entries[0].playable, isTrue);
 
-    expect(full.entries[1].score, isNull);
+    expect(full.entries[1].score, isNotNull);
+    expect(full.entries[1].score!.file, isNull);
     expect(full.entries[1].playable, isFalse);
-
-    expect(full.entries[2].score, isNotNull);
-    expect(full.entries[2].score!.file, isNull);
-    expect(full.entries[2].playable, isFalse);
   });
 
   test("duplicate scores are kept as separate entries", () async {
@@ -137,59 +137,55 @@ void main() {
     expect((await repo.getSetlist(setlist.id))!.entries, hasLength(3));
   });
 
-  test("addScores appends after a gap without renumbering", () async {
+  test("addScores appends without changing the other entries", () async {
     final setlist = await repo.createSetlist(name: "Set");
     await insertScore("a");
     await insertScore("b");
     await insertScore("c");
     await repo.addScores(setlist.id, ["a", "b", "c"]);
-    await repo.removeDeletedScoreEntries({"b"});
-    expect(await positionsOf(setlist.id), [0, 2]);
+    await scoresRepo.deleteScore("b");
+    final before = await entriesOf(setlist.id);
+    expect(before.map((e) => e.score), ["a", "c"]);
 
-    await repo.addScores(setlist.id, ["b"]);
-    expect(await positionsOf(setlist.id), [0, 2, 3]);
-    expect((await repo.getSetlist(setlist.id))!.entries.map((e) => e.scoreId), [
-      "a",
-      "c",
-      "b",
-    ]);
+    await insertScore("d");
+    await repo.addScores(setlist.id, ["d"]);
+
+    final after = await entriesOf(setlist.id);
+    expect(after.take(2), before);
+    expect(after.last.score, "d");
   });
 
-  test("moveEntry and removeEntry address gapped lists by index", () async {
+  test("entries can be moved and removed by index", () async {
     final setlist = await repo.createSetlist(name: "Set");
-    await insertScore("a");
-    await insertScore("b");
-    await insertScore("c");
-    await insertScore("d");
-    await repo.addScores(setlist.id, ["a", "b", "c", "d"]);
-    await repo.removeDeletedScoreEntries({"b"});
-    expect(await positionsOf(setlist.id), [0, 2, 3]);
+    for (final id in ["a", "b", "c", "d"]) {
+      await insertScore(id);
+    }
+    await repo.addScores(setlist.id, ["a", "b", "c", "d", "a"]);
+    await scoresRepo.deleteScore("b");
+    final before = await entriesOf(setlist.id);
+    expect(before.map((e) => e.score), ["a", "c", "d", "a"]);
 
     await repo.moveEntry(setlist.id, 2, 0);
-    expect((await repo.getSetlist(setlist.id))!.entries.map((e) => e.scoreId), [
-      "d",
-      "a",
-      "c",
+    final moved = await entriesOf(setlist.id);
+    expect(moved.map((e) => e.id), [
+      before[2].id,
+      before[0].id,
+      before[1].id,
+      before[3].id,
     ]);
-    expect(await positionsOf(setlist.id), [0, 1, 2]);
 
+    // the other entry of the same score stays
     await repo.removeEntry(setlist.id, 1);
-    expect((await repo.getSetlist(setlist.id))!.entries.map((e) => e.scoreId), [
-      "d",
-      "c",
-    ]);
+    expect(await entriesOf(setlist.id), [moved[0], moved[2], moved[3]]);
   });
 
   test(
-    "deleting a score removes its entries and marks setlists dirty",
+    "deleting a score removes its entries and announces the setlists",
     () async {
       final setlist = await repo.createSetlist(name: "Set");
       await insertScore("a");
       await insertScore("b");
       await repo.addScores(setlist.id, ["a", "b", "a"]);
-      await db.managers.setlistsTable.update(
-        (o) => o(uploaded: const Value(true)),
-      );
 
       final events = <Set<String>>[];
       final sub = repo.locallyUpdatedSetlistIds.listen(events.add);
@@ -200,43 +196,8 @@ void main() {
 
       final full = (await repo.getSetlist(setlist.id))!;
       expect(full.entries.map((e) => e.scoreId), ["b"]);
-      expect(
-        (await db.managers.setlistsTable.getSingle()).uploaded,
-        isFalse,
-        reason: "the corrected entry list must be re-uploaded",
-      );
     },
   );
-
-  test(
-    "deleteSetlist writes a tombstone, deleteAllSetlists does not",
-    () async {
-      final setlist = await repo.createSetlist(name: "Set");
-      await insertScore("a");
-      await repo.addScores(setlist.id, ["a"]);
-
-      await repo.deleteSetlist(setlist.id);
-      expect(await db.managers.deletedSetlistsTable.count(), 1);
-      expect(await db.managers.setlistEntriesTable.count(), 0);
-
-      final other = await repo.createSetlist(name: "Other");
-      await repo.addScores(other.id, ["a"]);
-      await repo.deleteAllSetlists();
-      expect(await db.managers.setlistsTable.count(), 0);
-      expect(await db.managers.setlistEntriesTable.count(), 0);
-      expect(await db.managers.deletedSetlistsTable.count(), 0);
-    },
-  );
-
-  test("deleteAllSetlists announces the wiped ids", () async {
-    final setlist = await repo.createSetlist(name: "Set");
-    final events = <Set<String>>[];
-    final sub = repo.updatedSetlistIds.listen(events.add);
-    await repo.deleteAllSetlists();
-    await pumpEventQueue();
-    await sub.cancel();
-    expect(events.last, {setlist.id});
-  });
 
   test("getSetlist returns null for an unknown id", () async {
     expect(await repo.getSetlist("nope"), isNull);
@@ -254,16 +215,6 @@ void main() {
     expect((await repo.getSetlists()).map((s) => s.name), ["Kept"]);
     expect(await repo.getSetlist(kept.id), isNotNull);
     expect(await db.managers.setlistEntriesTable.count(), 0);
-  });
-
-  test("deleteSetlists records a tombstone per setlist", () async {
-    final first = await repo.createSetlist(name: "First");
-    final second = await repo.createSetlist(name: "Second");
-
-    await repo.deleteSetlists({first.id, second.id});
-
-    final deleted = await db.managers.deletedSetlistsTable.get();
-    expect(deleted.map((d) => d.setlistId).toSet(), {first.id, second.id});
   });
 
   test("deleteSetlists announces every deleted id at once", () async {
@@ -285,6 +236,5 @@ void main() {
     await repo.deleteSetlists({});
 
     expect(await repo.countSetlists(), 1);
-    expect(await db.managers.deletedSetlistsTable.count(), 0);
   });
 }

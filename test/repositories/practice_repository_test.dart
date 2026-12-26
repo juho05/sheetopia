@@ -24,6 +24,8 @@ import 'package:sheetopia/data/services/database/tags_table.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 
+import '../test_files.dart';
+
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
   final String root;
@@ -62,7 +64,7 @@ void main() {
   Future<String> insertCategory(String name, {int position = 0}) async {
     final id = db.newId();
     await db.managers.exerciseCategoriesTable.create(
-      (o) => o(id: id, name: name, position: position),
+      (o) => o(id: id, name: name, position: testPosition(position)),
     );
     return id;
   }
@@ -99,19 +101,19 @@ void main() {
       (o) => o(
         id: id,
         title: "Title $id",
-        searchText: "title $id",
-        fileType: FileType.pdf,
-        fileDownloaded: true,
+        searchText: Value("title $id"),
+        file: testReference(id),
         type: Value(type),
       ),
     );
+    await holdTestFile(db, testReference(id));
   }
 
-  Future<List<(String, int)>> scoreEntries(String exerciseId) async {
+  Future<List<ExerciseScoresTableData>> scoreEntries(String exerciseId) {
     final query = db.select(db.exerciseScoresTable)
       ..where((t) => t.exercise.equals(exerciseId))
       ..orderBy([(t) => OrderingTerm.asc(t.position)]);
-    return (await query.get()).map((e) => (e.score, e.position)).toList();
+    return query.get();
   }
 
   Future<PracticeRoutineEntry> entry(
@@ -125,13 +127,11 @@ void main() {
     defaultScoreId: defaultScoreId,
   );
 
-  Future<List<(String, String, int)>> entryRows(String routineId) async {
+  Future<List<(String, String)>> entryRows(String routineId) async {
     final query = db.select(db.practiceRoutineEntriesTable)
       ..where((t) => t.routine.equals(routineId))
       ..orderBy([(t) => OrderingTerm.asc(t.position)]);
-    return (await query.get())
-        .map((e) => (e.id, e.exercise, e.position))
-        .toList();
+    return (await query.get()).map((e) => (e.id, e.exercise)).toList();
   }
 
   Future<String> createRoutine(String name) async {
@@ -153,7 +153,7 @@ void main() {
         id: db.newId(),
         routine: routineId,
         exercise: exerciseId,
-        position: position,
+        position: testPosition(position),
         targetDuration: Value(targetDuration),
       ),
     );
@@ -184,6 +184,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
   });
@@ -352,7 +353,7 @@ void main() {
     expect((await repo.getExercise(id))!.tags.map((t) => t.name), ["Warmup"]);
   });
 
-  test("editing an exercise marks it as not uploaded", () async {
+  test("editing an exercise stores the edit", () async {
     final id = await repo.createExercise(
       name: "Chromatic",
       description: "",
@@ -361,19 +362,14 @@ void main() {
       sourceLink: "",
       tagIds: const [],
     );
-    await db.managers.exercisesTable
-        .filter((f) => f.id(id))
-        .update((o) => o(uploaded: const Value(true)));
+    await forgetEdits(db);
 
-    await repo.addExerciseTags(id, [await insertTag("Scales")]);
+    await repo.updateExerciseCategory(id, await insertCategory("Scales"));
 
-    final row = await db.managers.exercisesTable
-        .filter((f) => f.id(id))
-        .getSingle();
-    expect(row.uploaded, isFalse);
+    expect(await editedRows(db), contains("exercises $id"));
   });
 
-  test("a deleted exercise is recorded as deleted", () async {
+  test("deleting an exercise removes its tags", () async {
     final id = await repo.createExercise(
       name: "Chromatic",
       description: "",
@@ -387,8 +383,6 @@ void main() {
 
     expect(await repo.getExercise(id), isNull);
     expect(await db.managers.exerciseTagsTable.count(), 0);
-    final deleted = await db.managers.deletedExercisesTable.get();
-    expect(deleted.map((e) => e.exerciseId), [id]);
   });
 
   test("deleting an exercise removes its routine entries", () async {
@@ -402,22 +396,24 @@ void main() {
     );
     final routineId = db.newId();
     await db.managers.practiceRoutinesTable.create(
-      (o) => o(id: routineId, name: "Morning", uploaded: const Value(true)),
+      (o) => o(id: routineId, name: "Morning"),
     );
     await db.managers.practiceRoutineEntriesTable.create(
-      (o) => o(id: db.newId(), routine: routineId, exercise: id, position: 0),
+      (o) => o(
+        id: db.newId(),
+        routine: routineId,
+        exercise: id,
+        position: testPosition(0),
+      ),
     );
 
     await repo.deleteExercise(id);
 
     expect(await db.managers.practiceRoutineEntriesTable.count(), 0);
-    final routine = await db.managers.practiceRoutinesTable
-        .filter((f) => f.id(routineId))
-        .getSingle();
-    expect(routine.uploaded, isFalse);
+    expect(await editedRows(db), contains("practice_routines $routineId"));
   });
 
-  test("the remaining routine entries are renumbered", () async {
+  test("the remaining routine entries keep their order", () async {
     Future<String> exercise(String name) => repo.createExercise(
       name: name,
       description: "",
@@ -446,7 +442,7 @@ void main() {
           id: db.newId(),
           routine: routineId,
           exercise: exerciseId,
-          position: position,
+          position: testPosition(position),
         ),
       );
     }
@@ -457,7 +453,6 @@ void main() {
       ..where((t) => t.routine.equals(routineId))
       ..orderBy([(t) => OrderingTerm.asc(t.position)]);
     final entries = await query.get();
-    expect(entries.map((e) => e.position), [0, 1]);
     expect(entries.map((e) => e.exercise), [first, last]);
   });
 
@@ -588,17 +583,12 @@ void main() {
   test("the category of an exercise can be changed and removed", () async {
     final warmup = await repo.createCategory("Warmup");
     final id = await createExercise("Chromatic");
-    await db.managers.exercisesTable
-        .filter((f) => f.id(id))
-        .update((o) => o(uploaded: const Value(true)));
+    await forgetEdits(db);
 
     await repo.updateExerciseCategory(id, warmup.id);
 
     expect((await repo.getExercise(id))?.category?.name, "Warmup");
-    final updated = await db.managers.exercisesTable
-        .filter((f) => f.id(id))
-        .getSingle();
-    expect(updated.uploaded, isFalse);
+    expect(await editedRows(db), contains("exercises $id"));
 
     await repo.updateExerciseCategory(id, null);
 
@@ -649,14 +639,6 @@ void main() {
     expect(updates.last, {id});
     final remaining = await db.managers.exerciseCategoriesTable.get();
     expect(remaining.map((c) => c.id), [etudes.id]);
-    // the survivors close the gap left behind
-    expect(remaining.single.position, 0);
-    expect(
-      (await db.managers.deletedExerciseCategoriesTable.get()).map(
-        (c) => c.categoryId,
-      ),
-      [warmup.id],
-    );
   });
 
   test("exercises are counted per category", () async {
@@ -723,7 +705,6 @@ void main() {
     );
 
     expect(await repo.getExerciseScoreIds(id), ["b", "a"]);
-    expect(await scoreEntries(id), [("b", 0), ("a", 1)]);
   });
 
   test("the scores of an exercise are loaded in order", () async {
@@ -749,34 +730,24 @@ void main() {
     final id = await createExercise("Chromatic");
 
     await repo.setExerciseScores(id, ["a", "b", "c"]);
-    expect(await scoreEntries(id), [("a", 0), ("b", 1), ("c", 2)]);
+    final before = await scoreEntries(id);
+    expect(before.map((e) => e.score), ["a", "b", "c"]);
 
     await repo.setExerciseScores(id, ["c", "a"]);
     expect(await repo.getExerciseScoreIds(id), ["c", "a"]);
-    expect(await scoreEntries(id), [("c", 0), ("a", 1)]);
+    final after = await scoreEntries(id);
+    expect(after.map((e) => e.id), [before[2].id, before[0].id]);
   });
 
-  test("setting scores marks the exercise as not uploaded", () async {
+  test("setting scores stores the edit", () async {
     await insertScore("a");
     final id = await createExercise("Chromatic");
-    await db.managers.exercisesTable
-        .filter((f) => f.id(id))
-        .update((o) => o(uploaded: const Value(true)));
+    await forgetEdits(db);
 
     await repo.setExerciseScores(id, ["a"]);
 
-    final row = await db.managers.exercisesTable
-        .filter((f) => f.id(id))
-        .getSingle();
-    expect(row.uploaded, isFalse);
-  });
-
-  test("entries of scores missing locally are not returned", () async {
-    await insertScore("a");
-    final id = await createExercise("Chromatic");
-    await repo.setExerciseScores(id, ["a", "missing"]);
-
-    expect(await repo.getExerciseScoreIds(id), ["a"]);
+    final entry = (await scoreEntries(id)).single;
+    expect(await editedRows(db), {"exercise_scores ${entry.id}"});
   });
 
   test("the same score can be linked more than once", () async {
@@ -803,9 +774,6 @@ void main() {
       await db.managers.scoresTable.filter((f) => f.id("linked")).exists(),
       isTrue,
     );
-    expect((await db.managers.deletedScoresTable.get()).map((d) => d.scoreId), [
-      "owned",
-    ]);
   });
 
   test("unlinking a score of an unknown type keeps it", () async {
@@ -819,7 +787,6 @@ void main() {
       await db.managers.scoresTable.filter((f) => f.id("future")).exists(),
       isTrue,
     );
-    expect(await db.managers.deletedScoresTable.get(), isEmpty);
   });
 
   test("an owned score kept in the list survives a reorder", () async {
@@ -863,15 +830,13 @@ void main() {
     final other = await createExercise("Scales");
     await repo.setExerciseScores(id, ["a", "b"]);
     await repo.setExerciseScores(other, ["b"]);
-    await db.managers.exercisesTable
-        .filter((f) => f.id.isIn([id, other]))
-        .update((o) => o(uploaded: const Value(true)));
+    await forgetEdits(db);
 
     final updated = <Set<String>>[];
     // the stream replays the event of the last setExerciseScores call
     final sub = repo.updatedExerciseIds.skip(1).listen(updated.add);
-    await repo.removeDeletedScoreEntries({"b"});
-    await Future.delayed(Duration.zero);
+    await scoresRepo.deleteScore("b");
+    await pumpEventQueue();
     await sub.cancel();
 
     expect(await repo.getExerciseScoreIds(id), ["a"]);
@@ -879,10 +844,6 @@ void main() {
     expect(updated, [
       {id, other},
     ]);
-    final rows = await db.managers.exercisesTable
-        .filter((f) => f.id.isIn([id, other]))
-        .get();
-    expect(rows.every((e) => !e.uploaded), isTrue);
   });
 
   test("deleting an unrelated score leaves the exercise untouched", () async {
@@ -890,29 +851,18 @@ void main() {
     await insertScore("b");
     final id = await createExercise("Chromatic");
     await repo.setExerciseScores(id, ["a"]);
-    await db.managers.exercisesTable
-        .filter((f) => f.id(id))
-        .update((o) => o(uploaded: const Value(true)));
+    await forgetEdits(db);
 
-    await repo.removeDeletedScoreEntries({"b"});
+    final updated = <Set<String>>[];
+    // the stream replays the event of the last setExerciseScores call
+    final sub = repo.updatedExerciseIds.skip(1).listen(updated.add);
+    await scoresRepo.deleteScore("b");
+    await pumpEventQueue();
+    await sub.cancel();
 
     expect(await repo.getExerciseScoreIds(id), ["a"]);
-    final row = await db.managers.exercisesTable
-        .filter((f) => f.id(id))
-        .getSingle();
-    expect(row.uploaded, isTrue);
-  });
-
-  test("deleting a score from the library prunes its entries", () async {
-    await insertScore("a");
-    await insertScore("b");
-    final id = await createExercise("Chromatic");
-    await repo.setExerciseScores(id, ["a", "b"]);
-
-    await scoresRepo.deleteScore("b");
-    await Future.delayed(Duration.zero);
-
-    expect(await scoreEntries(id), [("a", 0)]);
+    expect(updated, isEmpty);
+    expect(await editedRows(db), {"scores b"});
   });
 
   test("instruments and sources come from exercises and scores", () async {
@@ -928,12 +878,12 @@ void main() {
       (o) => o(
         id: "score",
         title: "Etude",
-        searchText: "etude",
-        fileType: FileType.pdf,
-        fileDownloaded: true,
+        searchText: const Value("etude"),
+        file: testReference("score"),
         source: const Value("Archive"),
       ),
     );
+    await holdTestFile(db, testReference("score"));
     await db.managers.instrumentsTable.create(
       (o) => o(score: "score", instrument: "Bass"),
     );
@@ -1158,10 +1108,7 @@ void main() {
       final routine = await repo.getRoutine(routineId);
       expect(routine!.name, "Evening");
       expect(routine.description, isNull);
-      final row = await db.managers.practiceRoutinesTable
-          .filter((f) => f.id(routineId))
-          .getSingle();
-      expect(row.uploaded, isFalse);
+      expect(await editedRows(db), contains("practice_routines $routineId"));
     },
   );
 
@@ -1178,8 +1125,8 @@ void main() {
     await repo.setRoutineEntries(routineId, entries.reversed.toList());
 
     expect(await entryRows(routineId), [
-      (entries[1].id, second, 0),
-      (entries[0].id, first, 1),
+      (entries[1].id, second),
+      (entries[0].id, first),
     ]);
   });
 
@@ -1197,10 +1144,7 @@ void main() {
 
     await repo.setRoutineEntries(routineId, [kept, added]);
 
-    expect(await entryRows(routineId), [
-      (kept.id, first, 0),
-      (added.id, second, 1),
-    ]);
+    expect(await entryRows(routineId), [(kept.id, first), (added.id, second)]);
     final routine = await repo.getRoutine(routineId);
     expect(routine!.entries.last.targetDuration, const Duration(hours: 1));
     expect(routine.targetDuration, const Duration(hours: 1));
@@ -1236,7 +1180,10 @@ void main() {
     expect(routine!.entries.single.defaultScoreId, "b");
   });
 
-  test("a default score that is not available locally is kept", () async {
+  test("a default score without a local file is kept", () async {
+    await db.managers.scoresTable.create(
+      (o) => o(id: "elsewhere", title: "", file: testReference("elsewhere")),
+    );
     final exerciseId = await createExercise("Chromatic");
     final routineId = await repo.createRoutine(
       name: "Morning",
@@ -1313,39 +1260,31 @@ void main() {
       description: "",
       entries: [await entry(exerciseId, defaultScoreId: "b")],
     );
-    await db.managers.practiceRoutinesTable
-        .filter((f) => f.id(routineId))
-        .update((o) => o(uploaded: const Value(true)));
+    await forgetEdits(db);
 
     await scoresRepo.deleteScores({"b"});
 
     final routine = await repo.getRoutine(routineId);
     expect(routine!.entries.single.defaultScoreId, isNull);
-    final row = await db.managers.practiceRoutinesTable
-        .filter((f) => f.id(routineId))
-        .getSingle();
-    expect(row.uploaded, isFalse);
+    final entryId = routine.entries.single.id;
+    expect(await editedRows(db), contains("practice_routine_entries $entryId"));
   });
 
-  test("changing the entries marks the routine as not uploaded", () async {
+  test("changing the entries stores the edit", () async {
     final exerciseId = await createExercise("Chromatic");
     final routineId = await repo.createRoutine(
       name: "Morning",
       description: "",
     );
-    await db.managers.practiceRoutinesTable
-        .filter((f) => f.id(routineId))
-        .update((o) => o(uploaded: const Value(true)));
+    await forgetEdits(db);
 
     await repo.setRoutineEntries(routineId, [await entry(exerciseId)]);
 
-    final row = await db.managers.practiceRoutinesTable
-        .filter((f) => f.id(routineId))
-        .getSingle();
-    expect(row.uploaded, isFalse);
+    final entryId = (await entryRows(routineId)).single.$1;
+    expect(await editedRows(db), {"practice_routine_entries $entryId"});
   });
 
-  test("a deleted routine is recorded as deleted", () async {
+  test("deleting a routine removes its entries", () async {
     final exerciseId = await createExercise("Chromatic");
     final routineId = await repo.createRoutine(
       name: "Morning",
@@ -1357,8 +1296,6 @@ void main() {
 
     expect(await repo.getRoutine(routineId), isNull);
     expect(await entryRows(routineId), isEmpty);
-    final deleted = await db.managers.deletedPracticeRoutinesTable.get();
-    expect(deleted.map((r) => r.routineId), [routineId]);
     // the exercise itself survives its routine
     expect(await repo.getExercise(exerciseId), isNotNull);
   });
@@ -1405,9 +1342,9 @@ void main() {
     expect(copy.entries.map((e) => e.exercise.name), ["Chromatic", "Thirds"]);
     expect(copy.targetDuration, const Duration(minutes: 5));
     // the copy owns its entries, the sessions of the original stay with it
-    final originalIds = (await repo.getRoutine(
-      routineId,
-    ))!.entries.map((e) => e.id).toSet();
+    final originalIds = (await repo.getRoutine(routineId))!.entries
+        .map((e) => e.id)
+        .toSet();
     expect(
       copy.entries.map((e) => e.id).toSet().intersection(originalIds),
       isEmpty,
@@ -1418,12 +1355,13 @@ void main() {
   test("duplicating keeps the notes and the default score", () async {
     final exerciseId = await createExercise("Chromatic");
     final routineId = await createRoutine("Morning");
+    await insertScore("score-id");
     await db.managers.practiceRoutineEntriesTable.create(
       (o) => o(
         id: db.newId(),
         routine: routineId,
         exercise: exerciseId,
-        position: 0,
+        position: testPosition(0),
         extraNotes: const Value("Slowly"),
         defaultScore: const Value("score-id"),
       ),
@@ -1530,17 +1468,14 @@ void main() {
     ]);
   });
 
-  test("bulk edits mark every touched exercise as not uploaded", () async {
+  test("bulk edits store an edit of every touched exercise", () async {
     final bends = await createExercise("Bends");
     final chromatic = await createExercise("Chromatic");
-    await db.managers.exercisesTable
-        .filter((f) => f.id.isIn([bends, chromatic]))
-        .update((o) => o(uploaded: const Value(true)));
+    await forgetEdits(db);
 
     await repo.bulkUpdateExerciseInstrument([bends, chromatic], "Bass");
 
-    final rows = await db.managers.exercisesTable.get();
-    expect(rows.every((e) => !e.uploaded), isTrue);
+    expect(await editedRows(db), {"exercises $bends", "exercises $chromatic"});
   });
 
   test("bulk edits of an empty selection do nothing", () async {
@@ -1551,7 +1486,7 @@ void main() {
     expect((await repo.getExercise(bends))!.instrument, "Guitar");
   });
 
-  test("deleting exercises records every one as deleted", () async {
+  test("several exercises can be deleted together", () async {
     final bends = await createExercise("Bends");
     final chromatic = await createExercise("Chromatic");
     final scales = await createExercise("Scales");
@@ -1560,11 +1495,9 @@ void main() {
 
     expect(await repo.countExercises(), 1);
     expect((await repo.getExercise(scales))!.name, "Scales");
-    final deleted = await db.managers.deletedExercisesTable.get();
-    expect(deleted.map((d) => d.exerciseId).toSet(), {bends, chromatic});
   });
 
-  test("deleting exercises renumbers the routines they were in", () async {
+  test("deleting exercises removes them from their routines", () async {
     final bends = await createExercise("Bends");
     final chromatic = await createExercise("Chromatic");
     final scales = await createExercise("Scales");
@@ -1576,7 +1509,7 @@ void main() {
     await repo.deleteExercises({bends, chromatic});
 
     final rows = await entryRows(routineId);
-    expect(rows.map((r) => (r.$2, r.$3)), [(scales, 0)]);
+    expect(rows.map((r) => r.$2), [scales]);
   });
 
   test("deleting exercises deletes the scores they own", () async {
@@ -1593,7 +1526,7 @@ void main() {
     expect(await scoresRepo.getScore("linked"), isNotNull);
   });
 
-  test("routines are deleted together and recorded as deleted", () async {
+  test("several routines can be deleted together", () async {
     final morning = await createRoutine("Morning");
     final evening = await createRoutine("Evening");
     await createRoutine("Weekly");
@@ -1601,8 +1534,6 @@ void main() {
     await repo.deleteRoutines({morning, evening});
 
     expect(await routineNames(), ["Weekly"]);
-    final deleted = await db.managers.deletedPracticeRoutinesTable.get();
-    expect(deleted.map((d) => d.routineId).toSet(), {morning, evening});
   });
 
   test("duplicating routines returns one copy per routine", () async {
@@ -1630,26 +1561,18 @@ void main() {
     await repo.addRoutineEntries(routineId, [chromatic, scales]);
 
     final rows = await entryRows(routineId);
-    expect(rows.map((r) => (r.$2, r.$3)), [
-      (bends, 0),
-      (chromatic, 1),
-      (scales, 2),
-    ]);
+    expect(rows.map((r) => r.$2), [bends, chromatic, scales]);
   });
 
-  test("adding routine entries marks the routine as not uploaded", () async {
+  test("adding routine entries stores the edit", () async {
     final bends = await createExercise("Bends");
     final routineId = await createRoutine("Morning");
-    await db.managers.practiceRoutinesTable
-        .filter((f) => f.id(routineId))
-        .update((o) => o(uploaded: const Value(true)));
+    await forgetEdits(db);
 
     await repo.addRoutineEntries(routineId, [bends]);
 
-    final row = await db.managers.practiceRoutinesTable
-        .filter((f) => f.id(routineId))
-        .getSingle();
-    expect(row.uploaded, isFalse);
+    final entryId = (await entryRows(routineId)).single.$1;
+    expect(await editedRows(db), {"practice_routine_entries $entryId"});
   });
 
   test("getRoutineIds honours the search filter", () async {
@@ -1658,63 +1581,5 @@ void main() {
 
     expect(await repo.getRoutineIds(filter: "morn"), [morning]);
     expect(await repo.getRoutineIds(), hasLength(2));
-  });
-
-  test("deleteAll wipes every practice table and its tombstones", () async {
-    final tagId = await insertTag("Warmup");
-    await insertScore("a");
-    final categoryId = await insertCategory("Technique");
-    final exerciseId = await createExercise("Scales", category: categoryId);
-    await repo.addExerciseTags(exerciseId, [tagId]);
-    await repo.setExerciseScores(exerciseId, ["a"]);
-    final routineId = await createRoutine("Morning");
-    await repo.addRoutineEntries(routineId, [exerciseId]);
-    await repo.startRecord(exerciseId: exerciseId);
-
-    await repo.deleteCategory(await insertCategory("Gone", position: 1));
-    expect(await db.managers.deletedExerciseCategoriesTable.count(), 1);
-
-    await repo.deleteAll();
-
-    expect(await db.managers.exerciseCategoriesTable.count(), 0);
-    expect(await db.managers.exercisesTable.count(), 0);
-    expect(await db.managers.exerciseTagsTable.count(), 0);
-    expect(await db.managers.exerciseScoresTable.count(), 0);
-    expect(await db.managers.practiceRoutinesTable.count(), 0);
-    expect(await db.managers.practiceRoutineEntriesTable.count(), 0);
-    expect(await db.managers.practiceRecordsTable.count(), 0);
-    expect(await db.managers.deletedExerciseCategoriesTable.count(), 0);
-    expect(await db.managers.deletedExercisesTable.count(), 0);
-    expect(await db.managers.deletedPracticeRoutinesTable.count(), 0);
-    expect(await db.managers.deletedPracticeRecordsTable.count(), 0);
-
-    // scores and tags are wiped by the scores repository
-    expect(await db.managers.scoresTable.count(), 1);
-    expect(await db.managers.tagsTable.count(), 1);
-  });
-
-  test("deleteAll announces the wiped ids", () async {
-    final categoryId = await insertCategory("Technique");
-    final exerciseId = await createExercise("Scales", category: categoryId);
-    final routineId = await createRoutine("Morning");
-
-    final categories = <Set<String>>[];
-    final exercises = <Set<String>>[];
-    final routines = <Set<String>>[];
-    final subs = [
-      repo.updatedCategoryIds.listen(categories.add),
-      repo.updatedExerciseIds.listen(exercises.add),
-      repo.updatedRoutineIds.listen(routines.add),
-    ];
-
-    await repo.deleteAll();
-    await pumpEventQueue();
-    for (final sub in subs) {
-      await sub.cancel();
-    }
-
-    expect(categories.last, {categoryId});
-    expect(exercises.last, {exerciseId});
-    expect(routines.last, {routineId});
   });
 }

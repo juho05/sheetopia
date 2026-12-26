@@ -16,14 +16,12 @@ class Tag {
   final String name;
   final Color color;
   final TagType type;
-  final DateTime updatedAt;
 
   const Tag({
     required this.id,
     required this.name,
     required this.color,
     required this.type,
-    required this.updatedAt,
   });
 
   static int compareByName(Tag a, Tag b) {

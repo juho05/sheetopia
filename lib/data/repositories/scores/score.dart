@@ -25,7 +25,6 @@ class Score {
   final String? sourceLink;
   final String? notes;
   final Difficulty? difficulty;
-  final String? annotations;
 
   final List<String> genres;
   final List<String> instruments;
@@ -33,10 +32,10 @@ class Score {
 
   final ScoreType type;
 
-  final DateTime metadataUpdatedAt;
-  final DateTime fileUpdatedAt;
+  /// `<sha256>.<extension>`
+  final String fileReference;
 
-  final FileType fileType;
+  /// null if the file is not on this device
   final File? file;
 
   final int? processingVersion;
@@ -55,19 +54,18 @@ class Score {
     required this.sourceLink,
     required this.notes,
     required this.difficulty,
-    required this.annotations,
     required this.genres,
     required this.instruments,
     required this.tags,
     required this.type,
-    required this.metadataUpdatedAt,
-    required this.fileUpdatedAt,
-    required this.fileType,
+    required this.fileReference,
     required this.file,
     required this.processingVersion,
     required this.backgroundColor,
     required this.cropExcluded,
   });
+
+  FileType get fileType => FileType.ofReference(fileReference);
 
   bool get playable => file != null && fileType.isKnown;
 
@@ -82,14 +80,11 @@ class Score {
     sourceLink: sourceLink,
     notes: notes,
     difficulty: difficulty,
-    annotations: annotations,
     genres: genres,
     instruments: instruments,
     tags: tags,
     type: type,
-    metadataUpdatedAt: metadataUpdatedAt,
-    fileUpdatedAt: fileUpdatedAt,
-    fileType: fileType,
+    fileReference: fileReference,
     file: file,
     processingVersion: processingVersion,
     backgroundColor: backgroundColor,

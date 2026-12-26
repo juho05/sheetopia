@@ -14,6 +14,7 @@ class ScoreBookmarksTable extends Table {
     ScoresTable,
     #id,
     onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
   )();
   late final page = integer()();
   late final label = text().nullable()();

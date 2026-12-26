@@ -29,6 +29,8 @@ import 'package:sheetopia/ui/common/rounded_list_tile.dart';
 import 'package:sheetopia/ui/practice/exercise_tile.dart';
 import 'package:sheetopia/ui/practice/routine_detail_page.dart';
 
+import '../test_files.dart';
+
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
   final String root;
@@ -77,12 +79,12 @@ void main() {
       (o) => o(
         id: id,
         title: "Title $id",
-        searchText: "title $id",
-        fileDownloaded: true,
-        fileType: FileType.pdf,
+        searchText: Value("title $id"),
+        file: testReference(id),
         type: const Value(ScoreType.exercise),
       ),
     );
+    await holdTestFile(db, testReference(id));
   }
 
   void setWidth(WidgetTester tester, double width) {
@@ -100,11 +102,9 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
-    // resolving score files creates directories, the fake async zone of a
-    // widget test never lets that land
-    await scoresRepo.scoresDir;
   });
 
   tearDown(() async {
@@ -399,11 +399,12 @@ void main() {
     expect(find.text("Title b"), findsNothing);
   });
 
-  testWidgets("a default score that is gone falls back to the first", (
+  testWidgets("a default score that is not linked falls back to the first", (
     tester,
   ) async {
     await insertScore("a");
     await insertScore("b");
+    await insertScore("elsewhere");
     final exerciseId = await createExercise("Chromatic");
     await repo.setExerciseScores(exerciseId, ["a", "b"]);
     final routineId = await repo.createRoutine(

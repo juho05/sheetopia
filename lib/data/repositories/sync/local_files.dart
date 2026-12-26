@@ -33,8 +33,9 @@ enum LocalFileState {
 class LocalFiles {
   static const _keepTemporary = Duration(days: 1);
 
+  static const hashLength = 64;
+
   static final _hashPattern = RegExp(r'^[0-9a-f]{64}$');
-  static final _extensionPattern = RegExp(r'^\.[a-z0-9]+$');
 
   final Database _db;
 
@@ -50,6 +51,20 @@ class LocalFiles {
   File file(String hash) => File(path.join(_directory.path, hash));
 
   File newTempFile() => File(path.join(_temporary.path, Database.uuid.v4()));
+
+  /// reference -> file
+  Future<Map<String, File>> findHeld(Iterable<String> references) async {
+    final byHash = {for (final r in references) r: hashOf(r)};
+    if (byHash.isEmpty) return const {};
+    final blobs = await _db.managers.localBlobsTable
+        .filter((f) => f.held(true) & f.hash.isIn(byHash.values.toSet()))
+        .get();
+    final held = {for (final blob in blobs) blob.hash};
+    return {
+      for (final MapEntry(key: reference, value: hash) in byHash.entries)
+        if (held.contains(hash)) reference: file(hash),
+    };
+  }
 
   /// has to run at every launch
   Future<void> start() async {
@@ -94,13 +109,14 @@ class LocalFiles {
   }
 
   /// Stores a copy of [source] and returns the reference for a file column.
+  /// [extension] is that of its type, e.g. ".pdf", whatever [source] is called.
   /// [write] should write the row that uses the file. It runs in the same
   /// transaction.
   Future<String> import(
     File source, {
+    required String extension,
     Future<void> Function(String reference)? write,
   }) async {
-    final extension = await _extensionOf(source);
     final copy = newTempFile();
     try {
       final (:hash, :size) = await hashFile(source.path, copyTo: copy.path);
@@ -113,14 +129,6 @@ class LocalFiles {
     } finally {
       if (await copy.exists()) await copy.delete();
     }
-  }
-
-  static Future<String> _extensionOf(File file) async {
-    final extension = path.extension(file.path).toLowerCase();
-    if (_extensionPattern.hasMatch(extension)) return extension;
-
-    final start = await file.openRead(0, 5).expand((bytes) => bytes).toList();
-    return String.fromCharCodes(start) == "%PDF-" ? ".pdf" : ".bin";
   }
 
   /// Moves [temporary] into the folder. [hash] and [size] have to be those of

@@ -9,6 +9,7 @@
 import 'package:drift/drift.dart';
 import 'package:sheetopia/data/services/database/duration_converter.dart';
 import 'package:sheetopia/data/services/database/exercises_table.dart';
+import 'package:sheetopia/data/services/database/scores_table.dart';
 
 class PracticeRoutinesTable extends Table {
   late final id = text()();
@@ -16,14 +17,6 @@ class PracticeRoutinesTable extends Table {
   late final description = text().nullable()();
 
   late final progressResetAt = dateTime().nullable()();
-
-  late final updatedAt = dateTime().clientDefault(
-    () => DateTime.now().toUtc(),
-  )();
-
-  // non-null means the row was restored by an import and the server has not accepted the restore
-  late final writtenAt = dateTime().nullable()();
-  late final uploaded = boolean().withDefault(const Constant(false))();
 
   @override
   String? get tableName => "practice_routines";
@@ -37,32 +30,40 @@ class PracticeRoutinesTable extends Table {
   name: "practice_routine_entries_exercise_index",
   columns: {#exercise},
 )
+@TableIndex(
+  name: "practice_routine_entries_default_score_index",
+  columns: {#defaultScore},
+)
 class PracticeRoutineEntriesTable extends Table {
   late final id = text()();
 
   late final routine = text().references(
     PracticeRoutinesTable,
     #id,
-    onUpdate: KeyAction.cascade,
     onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
   )();
 
   late final exercise = text().references(
     ExercisesTable,
     #id,
-    onUpdate: KeyAction.cascade,
-    // routine must update updatedAt when entry is removed
-    onDelete: KeyAction.restrict,
+    onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
   )();
 
-  late final position = integer()();
+  late final position = text()();
   late final extraNotes = text().nullable()();
   late final targetDuration = integer()
       .map(const DurationConverter())
       .nullable()();
 
   // the default alternative to pick
-  late final defaultScore = text().nullable()();
+  late final defaultScore = text().nullable().references(
+    ScoresTable,
+    #id,
+    onDelete: KeyAction.setNull,
+    initiallyDeferred: true,
+  )();
 
   @override
   String? get tableName => "practice_routine_entries";

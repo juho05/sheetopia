@@ -19,6 +19,8 @@ import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/practice/exercise_duration_bar.dart';
 import 'package:sheetopia/ui/practice/exercise_statistics_page.dart';
 
+import '../test_files.dart';
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -55,6 +57,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
   });

@@ -16,6 +16,8 @@ import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/ui/practice/exercise_score_selector.dart';
 import 'package:sheetopia/ui/score/chrome/play_toolbar.dart';
 
+import '../test_files.dart';
+
 void main() {
   Score score(
     String title, {
@@ -32,14 +34,11 @@ void main() {
     sourceLink: null,
     notes: null,
     difficulty: null,
-    annotations: null,
     genres: const [],
     instruments: const [],
     tags: const [],
     type: ScoreType.exercise,
-    metadataUpdatedAt: DateTime.utc(2026),
-    fileUpdatedAt: DateTime.utc(2026),
-    fileType: fileType,
+    fileReference: testReference(title, fileType),
     file: downloaded ? File("$title.pdf") : null,
     processingVersion: null,
     backgroundColor: null,

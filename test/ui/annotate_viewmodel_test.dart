@@ -19,11 +19,12 @@ import 'package:sheetopia/data/repositories/logger/log_repository.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/scores/stroke.dart';
 import 'package:sheetopia/data/services/database/database.dart';
-import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/annotate/annotate_viewmodel.dart';
 import 'package:sheetopia/ui/score/page_region.dart';
+
+import '../test_files.dart';
 
 const _scoreId = 'score-1';
 
@@ -92,14 +93,14 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     await db.managers.scoresTable.create(
       (o) => o(
         id: _scoreId,
         title: "Title",
-        searchText: " title ",
-        fileDownloaded: false,
-        fileType: FileType.pdf,
+        searchText: const Value(" title "),
+        file: testReference(_scoreId),
       ),
     );
     viewModel = AnnotateViewModel(repo: repo, scoreId: _scoreId);
@@ -835,9 +836,8 @@ void main() {
         (o) => o(
           id: "next",
           title: "Next",
-          searchText: " next ",
-          fileDownloaded: false,
-          fileType: FileType.pdf,
+          searchText: const Value(" next "),
+          file: testReference("next"),
         ),
       );
       viewModel.dispose();

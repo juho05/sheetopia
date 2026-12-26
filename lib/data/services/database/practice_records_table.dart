@@ -33,17 +33,15 @@ class PracticeRecordsTable extends Table {
       .map(const DurationConverter())
       .withDefault(const Constant(0))();
 
+  // The same as duration but never synced. Used for the frequent checkpoints of a
+  // running stopwatch
+  late final checkpointDuration = integer()
+      .map(const DurationConverter())
+      .withDefault(const Constant(0))();
+
   // total elapsed is duration + (now - runningSince). Local only, never synced.
   // Null if the stopwatch is not running.
   late final runningSince = dateTime().nullable()();
-
-  late final updatedAt = dateTime().clientDefault(
-    () => DateTime.now().toUtc(),
-  )();
-
-  // non-null means the row was restored by an import and the server has not accepted the restore
-  late final writtenAt = dateTime().nullable()();
-  late final uploaded = boolean().withDefault(const Constant(false))();
 
   @override
   String? get tableName => "practice_records";

@@ -455,7 +455,11 @@ class _Device {
         ...List.filled(world.random.nextInt(3) * _partBytes, 0),
         world.random.nextInt(25),
       ]);
-      await files.import(source, write: (file) => run(sql, args(file)));
+      await files.import(
+        source,
+        extension: ".pdf",
+        write: (file) => run(sql, args(file)),
+      );
       world.count("imports");
     }
 

@@ -7,27 +7,13 @@
  */
 
 import 'package:drift/drift.dart';
+import 'package:sheetopia/data/services/database/exercises_table.dart';
 
 const currentProcessingVersion = 2;
 
-enum ScoreStatus {
-  /// The score was created as part of another entity (e.g. exercise) which is has
-  /// not been created yet. Shouldn't sync yet.
-  uncreatedParent,
-
-  /// The score was imported (e.g. by selecting a file or receiving a share)
-  /// and the user hasn't edited the file yet as part of the create score page.
-  /// Sync is fine.
-  needsFirstEdit,
-
-  /// Usual state of a score.
-  /// Should sync.
-  created,
-}
-
 @TableIndex(name: "search_text_index", columns: {#searchText})
 @TableIndex(name: "recent_time_index", columns: {#recentTime})
-@TableIndex(name: "status_index", columns: {#status})
+@TableIndex(name: "scores_owner_exercise_index", columns: {#ownerExercise})
 class ScoresTable extends Table {
   late final id = text()();
   late final title = text()();
@@ -39,44 +25,39 @@ class ScoresTable extends Table {
   late final source = text().nullable()();
   late final sourceLink = text().nullable()();
   late final notes = text().nullable()();
-  late final searchText = text()();
-  late final status = textEnum<ScoreStatus>().withDefault(
-    Constant(ScoreStatus.created.name),
-  )();
 
-  late final recentTime = dateTime().generatedAs(
-    CustomExpression("MAX(${lastOpened.name}, ${fileUpdatedAt.name})"),
-  )();
-
-  late final lastOpened = dateTime().clientDefault(
-    () => DateTime.now().toUtc(),
-  )();
-
-  late final metadataUpdatedAt = dateTime().clientDefault(
-    () => DateTime.now().toUtc(),
-  )();
-  late final fileUpdatedAt = dateTime().clientDefault(
-    () => DateTime.now().toUtc(),
-  )();
-
-  late final insertedAt = dateTime().clientDefault(
-    () => DateTime.now().toUtc(),
-  )();
-
-  // non-null means the row was restored by an import and the server has not accepted the restore
-  late final writtenAt = dateTime().nullable()();
-
-  late final metadataUploaded = boolean().withDefault(const Constant(false))();
-  late final fileUploaded = boolean().withDefault(const Constant(false))();
-  late final fileDownloaded = boolean()();
-
-  late final fileType = text().map(const FileTypeConverter())();
-
-  late final annotations = text().nullable()();
+  /// `<sha256>.<extension>`
+  late final file = text()();
 
   late final type = text()
       .map(const ScoreTypeConverter())
       .withDefault(Constant(ScoreType.score.name))();
+
+  /// Set exactly for scores of type exercise.
+  late final ownerExercise = text().nullable().references(
+    ExercisesTable,
+    #id,
+    onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
+  )();
+
+  late final cropExcluded = boolean().withDefault(const Constant(false))();
+
+  late final searchText = text().withDefault(const Constant(""))();
+
+  late final lastOpened = dateTime().nullable()();
+
+  // when the file was added or replaced
+  late final fileChangedAt = dateTime().withDefault(
+    Constant(DateTime.utc(1970)),
+  )();
+
+  late final recentTime = dateTime().generatedAs(
+    CustomExpression(
+      "MAX(COALESCE(${lastOpened.name}, ${fileChangedAt.name}), "
+      "${fileChangedAt.name})",
+    ),
+  )();
 
   late final processingVersion = integer().nullable()();
   late final backgroundColor = integer().nullable()();
@@ -84,8 +65,6 @@ class ScoresTable extends Table {
   late final marginTop = real().nullable()();
   late final marginRight = real().nullable()();
   late final marginBottom = real().nullable()();
-
-  late final cropExcluded = boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column<Object>>? get primaryKey => {id};
@@ -106,6 +85,10 @@ class FileType {
   factory FileType.byName(String name) =>
       known.firstWhere((t) => t.name == name, orElse: () => FileType._(name));
 
+  /// The type of a file reference (`<sha256>.<extension>`).
+  factory FileType.ofReference(String reference) =>
+      FileType.byName(reference.split(".").last);
+
   bool get isKnown => known.contains(this);
 
   @override
@@ -116,17 +99,6 @@ class FileType {
 
   @override
   String toString() => name;
-}
-
-class FileTypeConverter extends TypeConverter<FileType, String>
-    with JsonTypeConverter<FileType, String> {
-  const FileTypeConverter();
-
-  @override
-  FileType fromSql(String fromDb) => FileType.byName(fromDb);
-
-  @override
-  String toSql(FileType value) => value.name;
 }
 
 class ScoreType {

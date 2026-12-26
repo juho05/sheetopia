@@ -20,6 +20,7 @@ import 'package:sheetopia/data/repositories/logger/log.dart';
 import 'package:sheetopia/data/repositories/logger/log_repository.dart';
 import 'package:sheetopia/data/repositories/scores/score_processing_repository.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
+import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/score_processing/background_color.dart';
@@ -27,6 +28,8 @@ import 'package:sheetopia/data/services/score_processing/page_margins.dart';
 import 'package:sheetopia/data/services/score_processing/score_processing_service.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
+
+import '../test_files.dart';
 
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
@@ -46,9 +49,13 @@ class _FakeProcessingService implements ScoreProcessingService {
   final Map<String, Completer<void>> blocked = {};
   final Set<String> failing = {};
 
+  /// hash of a file -> how the test calls it
+  final Map<String, String> names = {};
+
   @override
   Future<ScoreProcessingResult> processPdf(String path) async {
-    final id = path.split(Platform.pathSeparator).reversed.elementAt(1);
+    final hash = path.split(Platform.pathSeparator).last;
+    final id = names[hash] ?? hash;
     processed.add(id);
     await blocked[id]?.future;
     if (failing.contains(id)) throw Exception("broken pdf");
@@ -209,15 +216,16 @@ void main() {
         (o) => o(
           id: id,
           title: "Title $id",
-          searchText: " title $id ",
-          fileDownloaded: fileDownloaded,
-          fileType: fileType,
+          searchText: Value(" title $id "),
+          file: testReference(id, fileType),
           lastOpened: Value(lastOpened ?? timestamp),
-          metadataUpdatedAt: Value(timestamp),
-          fileUpdatedAt: Value(timestamp),
+          fileChangedAt: Value(timestamp),
           processingVersion: Value(processingVersion),
         ),
       );
+      final reference = testReference(id, fileType);
+      service.names[LocalFiles.hashOf(reference)] = id;
+      if (fileDownloaded) await holdTestFile(db, reference);
     }
 
     Future<ScoresTableData> row(String id) =>
@@ -237,6 +245,7 @@ void main() {
         db: db,
         thumbnailService: ThumbnailService(),
         pdfValidationService: _FakePdfValidationService(),
+        localFiles: testLocalFiles(db, tempDir),
       );
       service = _FakeProcessingService();
       processing = null;
@@ -282,16 +291,20 @@ void main() {
       await insertScore("a");
       final gate = service.blocked["a"] = Completer();
 
+      final changed = testReference("changed");
+      service.names[LocalFiles.hashOf(changed)] = "changed";
+      await holdTestFile(db, changed);
+
       final run = start().process();
       await pumpEventQueue();
       await db.managers.scoresTable
           .filter((f) => f.id("a"))
-          .update((o) => o(fileUpdatedAt: Value(DateTime.utc(2026, 5, 1))));
+          .update((o) => o(file: Value(changed)));
       gate.complete();
       service.blocked.clear();
       await run;
 
-      expect(service.processed, ["a", "a"]);
+      expect(service.processed, ["a", "changed"]);
       expect((await row("a")).processingVersion, currentProcessingVersion);
     });
 
@@ -310,15 +323,16 @@ void main() {
       await scoresRepo.updateScoreFile("broken", XFile(replacement.path));
       await processing!.process();
 
-      expect(service.processed, ["broken", "broken"]);
+      expect(service.processed, [
+        "broken",
+        LocalFiles.hashOf((await row("broken")).file),
+      ]);
       expect((await row("broken")).processingVersion, currentProcessingVersion);
     });
 
     test("results leave the metadata untouched", () async {
       await insertScore("a");
-      await db.managers.scoresTable.update(
-        (o) => o(metadataUploaded: const Value(true)),
-      );
+      await forgetEdits(db);
       final localChanges = <Set<String>>[];
       final subscription = scoresRepo.locallyUpdatedScoreIds.listen(
         localChanges.add,
@@ -328,9 +342,8 @@ void main() {
       await pumpEventQueue();
       await subscription.cancel();
 
-      final processed = await row("a");
-      expect(processed.metadataUploaded, isTrue);
-      expect(processed.metadataUpdatedAt, timestamp);
+      expect((await row("a")).processingVersion, currentProcessingVersion);
+      expect(await editedRows(db), isEmpty);
       expect(localChanges, isEmpty);
     });
 
@@ -420,7 +433,9 @@ void main() {
       await pumpEventQueue();
       await processing!.process();
 
-      expect(service.processed, [scores.single.id]);
+      expect(service.processed, [
+        LocalFiles.hashOf(scores.single.fileReference),
+      ]);
       final score = (await scoresRepo.getScore(scores.single.id))!;
       expect(
         score.backgroundColor?.toARGB32(),

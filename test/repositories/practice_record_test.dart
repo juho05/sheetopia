@@ -22,6 +22,8 @@ import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 
+import '../test_files.dart';
+
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
   final String root;
@@ -106,6 +108,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
   });
@@ -116,7 +119,7 @@ void main() {
   });
 
   group("records", () {
-    test("starting creates a running record marked for upload", () async {
+    test("starting creates a running record", () async {
       final exercise = await createExercise("Scales");
       final record = await repo.startRecord(exerciseId: exercise);
 
@@ -126,7 +129,7 @@ void main() {
       expect(row.exercise, exercise);
       expect(row.routine, isNull);
       expect(row.runningSince, isNotNull);
-      expect(row.uploaded, isFalse);
+      expect(await editedRows(db), contains("practice_records ${record.id}"));
     });
 
     test("starting the same exercise again creates another record", () async {
@@ -149,39 +152,42 @@ void main() {
       );
     });
 
-    test("a tick checkpoint stays local, a stop publishes", () async {
+    test("a tick checkpoint is not announced, a stop is", () async {
       final exercise = await createExercise("Scales");
       final record = await repo.startRecord(exerciseId: exercise);
-      await db.managers.practiceRecordsTable.update(
-        (o) => o(uploaded: const Value(true)),
-      );
+      await pumpEventQueue();
+      final updated = <Set<String>>[];
+      // the stream replays that the record was started
+      final sub = repo.updatedRecordIds.skip(1).listen(updated.add);
+      addTearDown(sub.cancel);
 
       final ticked = await repo.checkpointRecord(
         record,
         now: record.runningSince!.add(const Duration(seconds: 5)),
       );
+      await pumpEventQueue();
       expect(ticked.duration, const Duration(seconds: 5));
       expect(ticked.running, isTrue);
-      expect((await allRecords()).single.uploaded, isTrue);
+      expect(updated, isEmpty);
 
       await repo.checkpointRecord(
         ticked,
         now: ticked.runningSince!.add(const Duration(seconds: 5)),
         publish: true,
       );
-      expect((await allRecords()).single.uploaded, isFalse);
+      await pumpEventQueue();
+      expect(updated, [
+        {record.id},
+      ]);
 
-      await db.managers.practiceRecordsTable.update(
-        (o) => o(uploaded: const Value(true)),
-      );
       final stopped = await repo.checkpointRecord(
         (await repo.getRunningRecord())!,
         stop: true,
       );
+      await pumpEventQueue();
       expect(stopped.running, isFalse);
-      final row = (await allRecords()).single;
-      expect(row.uploaded, isFalse);
-      expect(row.runningSince, isNull);
+      expect(updated, hasLength(2));
+      expect((await allRecords()).single.runningSince, isNull);
     });
 
     test("the same exercise twice in a routine is timed apart", () async {
@@ -230,9 +236,7 @@ void main() {
       );
       await backdate(record.id, startedAt);
       await setRunningSince(record.id, startedAt);
-      await db.managers.practiceRecordsTable.update(
-        (o) => o(uploaded: const Value(true)),
-      );
+      await forgetEdits(db);
 
       final today = DateTime.now();
       final at = DateTime(today.year, today.month, today.day, 0, 20);
@@ -245,7 +249,10 @@ void main() {
       expect(rows, hasLength(2));
       expect(rows.first.duration, const Duration(minutes: 10));
       expect(rows.first.runningSince, isNull);
-      expect(rows.first.uploaded, isFalse, reason: "the first half is done");
+      expect(
+        await editedRows(db),
+        containsAll([for (final row in rows) "practice_records ${row.id}"]),
+      );
       expect(next.id, rows.last.id);
       expect(next.duration, const Duration(minutes: 20));
       expect(next.running, isTrue);
@@ -265,8 +272,6 @@ void main() {
       expect(stopped.running, isFalse);
       expect(stopped.duration, Duration.zero);
       expect(await allRecords(), isEmpty);
-      final tombstones = await db.managers.deletedPracticeRecordsTable.get();
-      expect(tombstones.single.recordId, record.id);
     });
 
     test("a short tick checkpoint keeps the record", () async {
@@ -296,11 +301,9 @@ void main() {
 
       final rows = await allRecords();
       expect(rows.single.id, first.id);
-      final tombstones = await db.managers.deletedPracticeRecordsTable.get();
-      expect(tombstones.single.recordId, second.id);
     });
 
-    test("a manual delete leaves a tombstone", () async {
+    test("a stopped record can be deleted", () async {
       final exercise = await createExercise("Scales");
       final record = await repo.startRecord(exerciseId: exercise);
       await expectLater(repo.deleteRecord(record.id), throwsStateError);
@@ -309,8 +312,6 @@ void main() {
       await repo.deleteRecord(record.id);
 
       expect(await allRecords(), isEmpty);
-      final tombstones = await db.managers.deletedPracticeRecordsTable.get();
-      expect(tombstones.single.recordId, record.id);
     });
 
     test("a bulk delete skips running records", () async {
@@ -329,11 +330,9 @@ void main() {
 
       expect(deleted, 1);
       expect((await allRecords()).single.id, running.id);
-      final tombstones = await db.managers.deletedPracticeRecordsTable.get();
-      expect(tombstones.single.recordId, stopped.id);
     });
 
-    test("a manual edit marks the record for upload", () async {
+    test("a manual edit stores the edit", () async {
       final exercise = await createExercise("Scales");
       final record = await repo.startRecord(exerciseId: exercise);
       await expectLater(
@@ -341,9 +340,7 @@ void main() {
         throwsStateError,
       );
       await stopAfterMinute(record);
-      await db.managers.practiceRecordsTable.update(
-        (o) => o(uploaded: const Value(true)),
-      );
+      await forgetEdits(db);
 
       await repo.updateRecord(
         record.id,
@@ -353,10 +350,10 @@ void main() {
 
       final row = (await allRecords()).single;
       expect(row.duration, const Duration(minutes: 9));
-      expect(row.uploaded, isFalse);
+      expect(await editedRows(db), {"practice_records ${record.id}"});
     });
 
-    test("a manual create adds a stopped record marked for upload", () async {
+    test("a manual create adds a stopped record", () async {
       final exercise = await createExercise("Scales");
       final startedAt = DateTime(2026, 3, 4, 10, 30);
       final updated = expectLater(repo.updatedRecordIds, emits(hasLength(1)));
@@ -374,7 +371,6 @@ void main() {
       expect(record.routineId, isNull);
       expect(record.startedAt, startedAt);
       expect(record.duration, const Duration(minutes: 12));
-      expect((await allRecords()).single.uploaded, isFalse);
     });
 
     test("manual records must be positive, past and within a day", () async {
@@ -532,7 +528,6 @@ void main() {
           .filter((f) => f.id(exercise))
           .getSingle();
       expect(row.progressResetAt, isNotNull);
-      expect(row.uploaded, isFalse);
     });
   });
 

@@ -200,6 +200,7 @@ class SyncTestDevice {
   Future<String> addScore(String id, List<int> bytes) async {
     final reference = await files.import(
       await newSource(bytes),
+      extension: ".pdf",
       write: (reference) =>
           run("INSERT INTO t_scores(id, file) VALUES (?, ?)", [id, reference]),
     );

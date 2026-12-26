@@ -31,6 +31,8 @@ import 'package:sheetopia/ui/practice/exercise_score_selector.dart';
 import 'package:sheetopia/ui/common/rounded_list_tile.dart';
 import 'package:sheetopia/ui/practice/exercise_tile.dart';
 
+import '../test_files.dart';
+
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
   final String root;
@@ -71,12 +73,12 @@ void main() {
       (o) => o(
         id: id,
         title: "Title $id",
-        searchText: "title $id",
-        fileDownloaded: true,
-        fileType: FileType.pdf,
+        searchText: Value("title $id"),
+        file: testReference(id),
         type: const Value(ScoreType.exercise),
       ),
     );
+    await holdTestFile(db, testReference(id));
   }
 
   void setWidth(WidgetTester tester, double width) {
@@ -109,11 +111,9 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
-    // resolving score files creates directories, the fake async zone of a
-    // widget test never lets that land
-    await scoresRepo.scoresDir;
   });
 
   tearDown(() async {

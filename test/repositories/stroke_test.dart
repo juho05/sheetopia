@@ -32,14 +32,8 @@ void main() {
   group('encode/decode', () {
     test('round-trips color, width, points and outline', () {
       final original = _stroke();
-      final decoded = decodeAnnotations(
-        encodeAnnotations({
-          3: [original],
-        }),
-      );
+      final stroke = decodeStrokes(encodeStrokes([original])).single;
 
-      expect(decoded.keys, [3]);
-      final stroke = decoded[3]!.single;
       expect(stroke.colorValue, original.colorValue);
       expect(stroke.width, original.width);
       expect(stroke.points.length, original.points.length);
@@ -53,67 +47,26 @@ void main() {
 
     test('preserves outline coordinates at 5-decimal precision', () {
       const outline = [0.12345, 0.98765, 0.00001, 0.99999];
-      final decoded = decodeAnnotations(
-        encodeAnnotations({
-          0: [_stroke(outline: outline)],
-        }),
-      );
+      final decoded = decodeStrokes(encodeStrokes([_stroke(outline: outline)]));
 
-      expect(decoded[0]!.single.outline, outline);
+      expect(decoded.single.outline, outline);
     });
 
     test('drops strokes without an outline', () {
-      final data = jsonEncode({
-        '1': [
-          {
-            'c': 0xFFFF0000,
-            'w': 0.004,
-            'p': [
-              [0.1, 0.2, 0.5],
-            ],
-          },
-          _stroke().toJson(),
+      final withoutOutline = {
+        'c': 0xFFFF0000,
+        'w': 0.004,
+        'p': [
+          [0.1, 0.2, 0.5],
         ],
-      });
+      };
+      final data = jsonEncode([
+        withoutOutline,
+        {...withoutOutline, 'o': <double>[]},
+        _stroke().toJson(),
+      ]);
 
-      expect(decodeAnnotations(data)[1], hasLength(1));
-    });
-
-    test('drops pages left empty after filtering', () {
-      final data = jsonEncode({
-        '1': [
-          {
-            'c': 0xFFFF0000,
-            'w': 0.004,
-            'p': [
-              [0.1, 0.2, 0.5],
-            ],
-          },
-        ],
-        '2': [
-          {
-            'c': 0xFFFF0000,
-            'w': 0.004,
-            'p': [
-              [0.1, 0.2, 0.5],
-            ],
-            'o': <double>[],
-          },
-        ],
-        '4': [_stroke().toJson()],
-      });
-
-      expect(decodeAnnotations(data).keys, [4]);
-    });
-
-    test('encodeAnnotations returns null when everything is empty', () {
-      expect(encodeAnnotations({}), isNull);
-      expect(encodeAnnotations({0: [], 1: []}), isNull);
-    });
-
-    test('decodeAnnotations handles null and empty input', () {
-      expect(decodeAnnotations(null), isEmpty);
-      expect(decodeAnnotations(''), isEmpty);
+      expect(decodeStrokes(data), hasLength(1));
     });
   });
 

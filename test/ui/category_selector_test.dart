@@ -21,6 +21,8 @@ import 'package:sheetopia/ui/common/rounded_list_tile.dart';
 import 'package:sheetopia/ui/common/name_dialog.dart';
 import 'package:sheetopia/ui/practice/category_selector.dart';
 
+import '../test_files.dart';
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -40,6 +42,7 @@ void main() {
         db: db,
         thumbnailService: ThumbnailService(),
         pdfValidationService: const PdfValidationService(),
+        localFiles: testLocalFiles(db),
       ),
     );
   });

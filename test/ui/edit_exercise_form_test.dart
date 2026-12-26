@@ -20,6 +20,8 @@ import 'package:sheetopia/ui/common/difficulty.dart';
 import 'package:sheetopia/ui/practice/edit_exercise_form.dart';
 import 'package:sheetopia/ui/practice/edit_exercise_viewmodel.dart';
 
+import '../test_files.dart';
+
 void main() {
   late Database db;
   late ScoresRepository scoresRepo;
@@ -31,6 +33,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
   });

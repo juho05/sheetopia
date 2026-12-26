@@ -15,7 +15,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sheetopia/data/repositories/practice/practice_repository.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/setlists/setlists_repository.dart';
-import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/file_picker.dart';
 import 'package:sheetopia/ui/common/selection/selection_model.dart';
 import 'package:sheetopia/utils/receive_drop.dart';

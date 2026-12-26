@@ -50,16 +50,9 @@ class TagsTable extends Table {
   late final id = text()();
   late final name = text()();
   late final color = integer()();
-  late final updatedAt = dateTime().clientDefault(
-    () => DateTime.now().toUtc(),
-  )();
   late final type = text()
       .map(const TagTypeConverter())
       .withDefault(Constant(TagType.score.name))();
-
-  // non-null means the row was restored by an import and the server has not accepted the restore
-  late final writtenAt = dateTime().nullable()();
-  late final uploaded = boolean().withDefault(const Constant(false))();
 
   @override
   String? get tableName => "tags";
@@ -68,18 +61,19 @@ class TagsTable extends Table {
   Set<Column<Object>>? get primaryKey => {id};
 }
 
+@TableIndex(name: "score_tags_tag_index", columns: {#tag})
 class ScoreTagsTable extends Table {
   late final score = text().references(
     ScoresTable,
     #id,
-    onUpdate: KeyAction.cascade,
     onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
   )();
   late final tag = text().references(
     TagsTable,
     #id,
-    onUpdate: KeyAction.cascade,
     onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
   )();
 
   @override
@@ -94,14 +88,14 @@ class ExerciseTagsTable extends Table {
   late final exercise = text().references(
     ExercisesTable,
     #id,
-    onUpdate: KeyAction.cascade,
     onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
   )();
   late final tag = text().references(
     TagsTable,
     #id,
-    onUpdate: KeyAction.cascade,
     onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
   )();
 
   @override

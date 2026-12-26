@@ -23,6 +23,7 @@ import 'package:sheetopia/data/repositories/scores/tag.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/utils/compare_names.dart';
+import 'package:sheetopia/utils/fractional_index.dart';
 
 typedef ExercisePracticeTotal = ({
   String exerciseId,
@@ -84,7 +85,17 @@ class PracticeRepository {
     required this._scoresRepo,
     this.minRecordDuration = const Duration(seconds: 3),
   }) {
-    _scoresRepo.deletedScoreIds.listen(removeDeletedScoreEntries);
+    _scoresRepo.deletedFrom.listen((parents) {
+      if (parents.routines.isNotEmpty) {
+        _updatedRoutineIds.add((changed: parents.routines, needsUpload: true));
+      }
+      if (parents.exercises.isNotEmpty) {
+        _updatedExerciseIds.add((
+          changed: parents.exercises,
+          needsUpload: true,
+        ));
+      }
+    });
     _scoresRepo.untaggedExerciseIds.listen(
       (ids) => _updatedExerciseIds.add((changed: ids, needsUpload: false)),
     );
@@ -327,14 +338,9 @@ class PracticeRepository {
       final maxPosition = _db.exerciseCategoriesTable.position.max();
       final q = _db.selectOnly(_db.exerciseCategoriesTable)
         ..addColumns([maxPosition]);
-      final position = ((await q.getSingle()).read(maxPosition) ?? -1) + 1;
+      final last = (await q.getSingle()).read(maxPosition);
       await _db.managers.exerciseCategoriesTable.create(
-        (o) => o(
-          id: categoryId,
-          name: name,
-          position: position,
-          updatedAt: Value(DateTime.now().toUtc()),
-        ),
+        (o) => o(id: categoryId, name: name, position: keyBetween(last, null)),
       );
     });
     _updatedCategoryIds.add((changed: {categoryId}, needsUpload: true));
@@ -344,57 +350,24 @@ class PracticeRepository {
   Future<void> renameCategory(String categoryId, String name) async {
     await _db.managers.exerciseCategoriesTable
         .filter((f) => f.id(categoryId))
-        .update(
-          (o) => o(
-            name: Value(name),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
-          ),
-        );
+        .update((o) => o(name: Value(name)));
     _updatedCategoryIds.add((changed: {categoryId}, needsUpload: true));
   }
 
   Future<void> deleteCategory(String categoryId) async {
     final exerciseIds = <String>{};
-    final movedIds = <String>{};
     await _db.transaction(() async {
       final query = _db.select(_db.exercisesTable)
         ..where((t) => t.category.equals(categoryId));
       exerciseIds.addAll((await query.get()).map((e) => e.id));
-      if (exerciseIds.isNotEmpty) {
-        await _db.managers.exercisesTable
-            .filter((f) => f.id.isIn(exerciseIds))
-            .update(
-              (o) => o(
-                category: const Value(null),
-                updatedAt: Value(DateTime.now().toUtc()),
-                uploaded: const Value(false),
-              ),
-            );
-      }
       await _db.managers.exerciseCategoriesTable
           .filter((f) => f.id(categoryId))
           .delete();
-      await _db.managers.deletedExerciseCategoriesTable.create(
-        (o) =>
-            o(categoryId: categoryId, deletedAt: Value(DateTime.now().toUtc())),
-        onConflict: DoUpdate.withExcluded(
-          (old, excluded) => DeletedExerciseCategoriesTableCompanion.custom(
-            deletedAt: excluded.deletedAt,
-          ),
-        ),
-      );
-      movedIds.addAll(
-        await _writeCategoryPositions(await _orderedCategories()),
-      );
     });
     if (exerciseIds.isNotEmpty) {
       _updatedExerciseIds.add((changed: exerciseIds, needsUpload: true));
     }
-    _updatedCategoryIds.add((
-      changed: {categoryId, ...movedIds},
-      needsUpload: true,
-    ));
+    _updatedCategoryIds.add((changed: {categoryId}, needsUpload: true));
   }
 
   Future<void> moveCategory(int from, int to) async {
@@ -414,8 +387,6 @@ class PracticeRepository {
     final query = _db.select(_db.exerciseCategoriesTable)
       ..orderBy([
         (t) => OrderingTerm.asc(t.position),
-        (t) => OrderingTerm.asc(t.name.lower()),
-        (t) => OrderingTerm.asc(t.name),
         (t) => OrderingTerm.asc(t.id),
       ]);
     return await query.get();
@@ -425,17 +396,12 @@ class PracticeRepository {
     List<ExerciseCategoriesTableData> categories,
   ) async {
     final changed = <String>{};
-    for (final (position, category) in categories.indexed) {
-      if (category.position == position) continue;
+    final positions = keysAfter(null, categories.length);
+    for (final (i, category) in categories.indexed) {
+      if (category.position == positions[i]) continue;
       await _db.managers.exerciseCategoriesTable
           .filter((f) => f.id(category.id))
-          .update(
-            (o) => o(
-              position: Value(position),
-              updatedAt: Value(DateTime.now().toUtc()),
-              uploaded: const Value(false),
-            ),
-          );
+          .update((o) => o(position: Value(positions[i])));
       changed.add(category.id);
     }
     return changed;
@@ -476,13 +442,8 @@ class PracticeRepository {
             )
             .get())
         .map(
-          (t) => Tag(
-            id: t.id,
-            name: t.name,
-            color: Color(t.color),
-            type: t.type,
-            updatedAt: t.updatedAt.toUtc(),
-          ),
+          (t) =>
+              Tag(id: t.id, name: t.name, color: Color(t.color), type: t.type),
         )
         .toList()
       ..sort(Tag.compareByName);
@@ -507,7 +468,6 @@ class PracticeRepository {
         name: t.$1.name,
         color: Color(t.$1.color),
         type: t.$1.type,
-        updatedAt: t.$1.updatedAt.toUtc(),
       );
       final refs =
           t.$2.exerciseTagsTableRefs.prefetchedData ??
@@ -552,7 +512,6 @@ class PracticeRepository {
               ? Value(sourceLink)
               : const Value(null),
           difficulty: Value(difficulty?.level),
-          updatedAt: Value(DateTime.now().toUtc()),
         ),
       );
       if (tagIds.isNotEmpty) {
@@ -562,21 +521,10 @@ class PracticeRepository {
         );
       }
       if (scoreIds.isNotEmpty) {
-        await _db.managers.exerciseScoresTable.bulkCreate(
-          (o) => scoreIds.indexed.map(
-            (e) => o(exercise: exerciseId, score: e.$2, position: e.$1),
-          ),
-        );
-        await _db.managers.scoresTable
-            .filter(
-              (s) =>
-                  s.type.equals(ScoreType.exercise) &
-                  s.status.equals(ScoreStatus.uncreatedParent) &
-                  s.id.isIn(scoreIds),
-            )
-            .update((o) => o(status: const Value(ScoreStatus.created)));
+        await _writeExerciseScores(exerciseId, scoreIds);
       }
     });
+    _scoresRepo.markParentCreated(scoreIds);
     _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
     return exerciseId;
   }
@@ -609,8 +557,6 @@ class PracticeRepository {
             instrument: instrument.isNotEmpty
                 ? Value(instrument)
                 : const Value(null),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
           ),
         );
     _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
@@ -622,13 +568,7 @@ class PracticeRepository {
   ) async {
     await _db.managers.exercisesTable
         .filter((f) => f.id(exerciseId))
-        .update(
-          (o) => o(
-            category: Value(categoryId),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
-          ),
-        );
+        .update((o) => o(category: Value(categoryId)));
     _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
   }
 
@@ -645,8 +585,6 @@ class PracticeRepository {
             sourceLink: source.isNotEmpty && sourceLink.isNotEmpty
                 ? Value(sourceLink)
                 : const Value(null),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
           ),
         );
     _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
@@ -659,13 +597,7 @@ class PracticeRepository {
     if (exerciseIds.isEmpty) return;
     await _db.managers.exercisesTable
         .filter((f) => f.id.isIn(exerciseIds))
-        .update(
-          (o) => o(
-            category: Value(categoryId),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
-          ),
-        );
+        .update((o) => o(category: Value(categoryId)));
     _updatedExerciseIds.add((changed: exerciseIds.toSet(), needsUpload: true));
   }
 
@@ -683,13 +615,7 @@ class PracticeRepository {
     if (exerciseIds.isEmpty) return;
     await _db.managers.exercisesTable
         .filter((f) => f.id.isIn(exerciseIds))
-        .update(
-          (o) => o(
-            difficulty: Value(difficulty?.level),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
-          ),
-        );
+        .update((o) => o(difficulty: Value(difficulty?.level)));
     _updatedExerciseIds.add((changed: exerciseIds.toSet(), needsUpload: true));
   }
 
@@ -705,8 +631,6 @@ class PracticeRepository {
             instrument: instrument.isNotEmpty
                 ? Value(instrument)
                 : const Value(null),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
           ),
         );
     _updatedExerciseIds.add((changed: exerciseIds.toSet(), needsUpload: true));
@@ -726,8 +650,6 @@ class PracticeRepository {
             sourceLink: source.isNotEmpty && sourceLink.isNotEmpty
                 ? Value(sourceLink)
                 : const Value(null),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
           ),
         );
     _updatedExerciseIds.add((changed: exerciseIds.toSet(), needsUpload: true));
@@ -756,14 +678,6 @@ class PracticeRepository {
             )
             .delete();
       }
-      await _db.managers.exercisesTable
-          .filter((f) => f.id.isIn(exerciseIds))
-          .update(
-            (o) => o(
-              updatedAt: Value(DateTime.now().toUtc()),
-              uploaded: const Value(false),
-            ),
-          );
     });
     _updatedExerciseIds.add((changed: exerciseIds.toSet(), needsUpload: true));
   }
@@ -778,7 +692,6 @@ class PracticeRepository {
         (o) => tagIds.map((id) => o(exercise: exerciseId, tag: id)),
         onConflict: DoNothing(),
       );
-      await _markUpdated(exerciseId);
     });
     _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
   }
@@ -788,7 +701,6 @@ class PracticeRepository {
       await _db.managers.exerciseTagsTable
           .filter((f) => f.exercise.id(exerciseId) & f.tag.id(tagId))
           .delete();
-      await _markUpdated(exerciseId);
     });
     _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
   }
@@ -802,7 +714,10 @@ class PracticeRepository {
             ),
           ])
           ..where(_db.exerciseScoresTable.exercise.equals(exerciseId))
-          ..orderBy([OrderingTerm.asc(_db.exerciseScoresTable.position)]);
+          ..orderBy([
+            OrderingTerm.asc(_db.exerciseScoresTable.position),
+            OrderingTerm.asc(_db.exerciseScoresTable.id),
+          ]);
     return [
       for (final row in await query.get())
         row.readTable(_db.exerciseScoresTable).score,
@@ -818,7 +733,10 @@ class PracticeRepository {
             ),
           ])
           ..where(_db.exerciseScoresTable.exercise.equals(exerciseId))
-          ..orderBy([OrderingTerm.asc(_db.exerciseScoresTable.position)]);
+          ..orderBy([
+            OrderingTerm.asc(_db.exerciseScoresTable.position),
+            OrderingTerm.asc(_db.exerciseScoresTable.id),
+          ]);
     return _scoresRepo.hydrateScores([
       for (final row in await query.get()) row.readTable(_db.scoresTable),
     ]);
@@ -832,14 +750,7 @@ class PracticeRepository {
     await _db.transaction(() async {
       final oldScores = await getExerciseScoreIds(exerciseId);
 
-      await _db.managers.exerciseScoresTable
-          .filter((f) => f.exercise.id(exerciseId))
-          .delete();
-      await _db.managers.exerciseScoresTable.bulkCreate(
-        (o) => scoreIds.indexed.map(
-          (e) => o(exercise: exerciseId, score: e.$2, position: e.$1),
-        ),
-      );
+      await _writeExerciseScores(exerciseId, scoreIds);
 
       final linkedScoreIdsQuery = _db.selectOnly(_db.exerciseScoresTable)
         ..addColumns([_db.exerciseScoresTable.score])
@@ -855,60 +766,50 @@ class PracticeRepository {
                     ))
                   .get())
               .map((rs) => rs.read(_db.scoresTable.id));
-
-      await _markUpdated(exerciseId);
     });
     await _scoresRepo.deleteScores(scoreIdsToDelete.nonNulls.toSet());
     _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
   }
 
-  Future<void> removeDeletedScoreEntries(Set<String> scoreIds) async {
-    if (scoreIds.isEmpty) return;
-    final affected = <String>{};
-    final affectedRoutines = <String>{};
-    await _db.transaction(() async {
-      final routine = _db.practiceRoutineEntriesTable.routine;
-      final routineQuery =
-          _db.selectOnly(_db.practiceRoutineEntriesTable, distinct: true)
-            ..addColumns([routine])
-            ..where(
-              _db.practiceRoutineEntriesTable.defaultScore.isIn(scoreIds),
-            );
-      affectedRoutines.addAll(
-        (await routineQuery.get()).map((row) => row.read(routine)!),
-      );
-      if (affectedRoutines.isNotEmpty) {
-        await _db.managers.practiceRoutineEntriesTable
-            .filter((f) => f.defaultScore.isIn(scoreIds))
-            .update((o) => o(defaultScore: const Value(null)));
-        for (final routineId in affectedRoutines) {
-          await _markRoutineUpdated(routineId);
-        }
+  Future<void> _writeExerciseScores(
+    String exerciseId,
+    Iterable<String> scoreIds,
+  ) async {
+    final query = _db.select(_db.exerciseScoresTable)
+      ..where((t) => t.exercise.equals(exerciseId))
+      ..orderBy([
+        (t) => OrderingTerm.asc(t.position),
+        (t) => OrderingTerm.asc(t.id),
+      ]);
+    final left = await query.get();
+    final positions = keysAfter(null, scoreIds.length);
+    for (final (i, scoreId) in scoreIds.indexed) {
+      final position = positions[i];
+      final index = left.indexWhere((entry) => entry.score == scoreId);
+      if (index == -1) {
+        await _db.managers.exerciseScoresTable.create(
+          (o) => o(
+            id: _db.newId(),
+            exercise: exerciseId,
+            score: scoreId,
+            position: position,
+          ),
+        );
+        continue;
       }
-
-      final exercise = _db.exerciseScoresTable.exercise;
-      final query = _db.selectOnly(_db.exerciseScoresTable, distinct: true)
-        ..addColumns([exercise])
-        ..where(_db.exerciseScoresTable.score.isIn(scoreIds));
-      affected.addAll((await query.get()).map((row) => row.read(exercise)!));
-      if (affected.isEmpty) return;
+      final entry = left.removeAt(index);
+      if (entry.position == position) continue;
       await _db.managers.exerciseScoresTable
-          .filter((f) => f.score.isIn(scoreIds))
-          .delete();
-      await _db.managers.exercisesTable
-          .filter((f) => f.id.isIn(affected))
-          .update(
-            (o) => o(
-              updatedAt: Value(DateTime.now().toUtc()),
-              uploaded: const Value(false),
-            ),
-          );
-    });
-    if (affectedRoutines.isNotEmpty) {
-      _updatedRoutineIds.add((changed: affectedRoutines, needsUpload: true));
+          .filter((f) => f.id(entry.id))
+          .update((o) => o(position: Value(position)));
     }
-    if (affected.isEmpty) return;
-    _updatedExerciseIds.add((changed: affected, needsUpload: true));
+    await _db.managers.exerciseScoresTable
+        .filter((f) => f.id.isIn(left.map((entry) => entry.id)))
+        .delete();
+
+    await _db.managers.scoresTable
+        .filter((f) => f.type.equals(ScoreType.exercise) & f.id.isIn(scoreIds))
+        .update((o) => o(ownerExercise: Value(exerciseId)));
   }
 
   Future<void> deleteExercise(String exerciseId) =>
@@ -925,22 +826,6 @@ class PracticeRepository {
             .map((e) => e.routine)
             .get(),
       );
-      if (routineIds.isNotEmpty) {
-        await _db.managers.practiceRoutineEntriesTable
-            .filter((f) => f.exercise.id.isIn(exerciseIds))
-            .delete();
-        for (final routineId in routineIds) {
-          await _renumberRoutineEntries(routineId);
-        }
-        await _db.managers.practiceRoutinesTable
-            .filter((f) => f.id.isIn(routineIds))
-            .update(
-              (o) => o(
-                updatedAt: Value(DateTime.now().toUtc()),
-                uploaded: const Value(false),
-              ),
-            );
-      }
       final q =
           (_db.selectOnly(
             _db.exerciseScoresTable,
@@ -963,19 +848,6 @@ class PracticeRepository {
       await _db.managers.exercisesTable
           .filter((f) => f.id.isIn(exerciseIds))
           .delete();
-      await _db.managers.deletedExercisesTable.bulkCreate(
-        (o) => exerciseIds.map(
-          (exerciseId) => o(
-            exerciseId: exerciseId,
-            deletedAt: Value(DateTime.now().toUtc()),
-          ),
-        ),
-        onConflict: DoUpdate.withExcluded(
-          (old, excluded) => DeletedExercisesTableCompanion.custom(
-            deletedAt: excluded.deletedAt,
-          ),
-        ),
-      );
     });
     await _scoresRepo.deleteScores(scoreIdsToDelete.nonNulls.toSet());
     _updatedExerciseIds.add((changed: exerciseIds, needsUpload: true));
@@ -1165,7 +1037,6 @@ class PracticeRepository {
       _db.practiceRoutinesTable.id,
       _db.practiceRoutinesTable.name,
       _db.practiceRoutinesTable.description,
-      _db.practiceRoutinesTable.updatedAt,
       countExpr,
       durationExpr,
     ]);
@@ -1182,7 +1053,6 @@ class PracticeRepository {
           description: row.read(_db.practiceRoutinesTable.description),
           exerciseCount: row.read(countExpr) ?? 0,
           targetDuration: Duration(milliseconds: row.read(durationExpr) ?? 0),
-          updatedAt: row.read(_db.practiceRoutinesTable.updatedAt)!.toUtc(),
         ),
     ];
   }
@@ -1195,7 +1065,10 @@ class PracticeRepository {
 
     final query = _db.select(_db.practiceRoutineEntriesTable)
       ..where((t) => t.routine.equals(routineId))
-      ..orderBy([(t) => OrderingTerm.asc(t.position)]);
+      ..orderBy([
+        (t) => OrderingTerm.asc(t.position),
+        (t) => OrderingTerm.asc(t.id),
+      ]);
     final rows = await query.get();
     final exercises = await getExercisesById(rows.map((e) => e.exercise));
 
@@ -1219,7 +1092,6 @@ class PracticeRepository {
         Duration.zero,
         (sum, e) => sum + (e.targetDuration ?? Duration.zero),
       ),
-      updatedAt: routine.updatedAt.toUtc(),
       entries: entries,
     );
   }
@@ -1275,7 +1147,6 @@ class PracticeRepository {
           description: description.isNotEmpty
               ? Value(description)
               : const Value(null),
-          updatedAt: Value(DateTime.now().toUtc()),
         ),
       );
       await _writeRoutineEntries(routineId, entries);
@@ -1297,8 +1168,6 @@ class PracticeRepository {
             description: description.isNotEmpty
                 ? Value(description)
                 : const Value(null),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
           ),
         );
     _updatedRoutineIds.add((changed: {routineId}, needsUpload: true));
@@ -1310,7 +1179,6 @@ class PracticeRepository {
   ) async {
     await _db.transaction(() async {
       await _writeRoutineEntries(routineId, entries);
-      await _markRoutineUpdated(routineId);
     });
     _updatedRoutineIds.add((changed: {routineId}, needsUpload: true));
   }
@@ -1334,14 +1202,15 @@ class PracticeRepository {
                 .get())
             .toSet();
 
-    for (final (position, entry) in entries.indexed) {
+    final positions = keysAfter(null, entries.length);
+    for (final (i, entry) in entries.indexed) {
       if (existingIds.contains(entry.id)) {
         await _db.managers.practiceRoutineEntriesTable
             .filter((f) => f.id(entry.id))
             .update(
               (o) => o(
                 exercise: Value(entry.exercise.id),
-                position: Value(position),
+                position: Value(positions[i]),
                 targetDuration: Value(entry.targetDuration),
                 defaultScore: Value(entry.defaultScoreId),
               ),
@@ -1353,7 +1222,7 @@ class PracticeRepository {
           id: entry.id,
           routine: routineId,
           exercise: entry.exercise.id,
-          position: position,
+          position: positions[i],
           targetDuration: Value(entry.targetDuration),
           defaultScore: Value(entry.defaultScoreId),
         ),
@@ -1374,24 +1243,26 @@ class PracticeRepository {
           id: copyId,
           name: name ?? "${source.name} (copy)",
           description: Value(source.description),
-          updatedAt: Value(DateTime.now().toUtc()),
         ),
       );
       final query = _db.select(_db.practiceRoutineEntriesTable)
         ..where((t) => t.routine.equals(routineId))
-        ..orderBy([(t) => OrderingTerm.asc(t.position)]);
+        ..orderBy([
+          (t) => OrderingTerm.asc(t.position),
+          (t) => OrderingTerm.asc(t.id),
+        ]);
       final entries = await query.get();
       if (entries.isEmpty) return;
       await _db.managers.practiceRoutineEntriesTable.bulkCreate(
-        (o) => entries.indexed.map(
+        (o) => entries.map(
           (e) => o(
             id: _db.newId(),
             routine: copyId,
-            exercise: e.$2.exercise,
-            position: e.$1,
-            extraNotes: Value(e.$2.extraNotes),
-            targetDuration: Value(e.$2.targetDuration),
-            defaultScore: Value(e.$2.defaultScore),
+            exercise: e.exercise,
+            position: e.position,
+            extraNotes: Value(e.extraNotes),
+            targetDuration: Value(e.targetDuration),
+            defaultScore: Value(e.defaultScore),
           ),
         ),
       );
@@ -1419,18 +1290,18 @@ class PracticeRepository {
       final query = _db.selectOnly(_db.practiceRoutineEntriesTable)
         ..addColumns([maxPosition])
         ..where(_db.practiceRoutineEntriesTable.routine.equals(routineId));
-      final start = ((await query.getSingle()).read(maxPosition) ?? -1) + 1;
+      final last = (await query.getSingle()).read(maxPosition);
+      final positions = keysAfter(last, exerciseIds.length);
       await _db.managers.practiceRoutineEntriesTable.bulkCreate(
         (o) => exerciseIds.indexed.map(
           (e) => o(
             id: _db.newId(),
             routine: routineId,
             exercise: e.$2,
-            position: start + e.$1,
+            position: positions[e.$1],
           ),
         ),
       );
-      await _markRoutineUpdated(routineId);
     });
     _updatedRoutineIds.add((changed: {routineId}, needsUpload: true));
   }
@@ -1443,49 +1314,8 @@ class PracticeRepository {
       await _db.managers.practiceRoutinesTable
           .filter((f) => f.id.isIn(routineIds))
           .delete();
-      await _db.managers.deletedPracticeRoutinesTable.bulkCreate(
-        (o) => routineIds.map(
-          (routineId) =>
-              o(routineId: routineId, deletedAt: Value(DateTime.now().toUtc())),
-        ),
-        onConflict: DoUpdate.withExcluded(
-          (old, excluded) => DeletedPracticeRoutinesTableCompanion.custom(
-            deletedAt: excluded.deletedAt,
-          ),
-        ),
-      );
     });
     _updatedRoutineIds.add((changed: routineIds, needsUpload: true));
-  }
-
-  Future<void> _markRoutineUpdated(String routineId) async {
-    await _db.managers.practiceRoutinesTable
-        .filter((f) => f.id(routineId))
-        .update(
-          (o) => o(
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
-          ),
-        );
-  }
-
-  Future<void> renumberRoutineEntries(Iterable<String> routineIds) async {
-    for (final routineId in routineIds) {
-      await _renumberRoutineEntries(routineId);
-    }
-  }
-
-  Future<void> _renumberRoutineEntries(String routineId) async {
-    final query = _db.select(_db.practiceRoutineEntriesTable)
-      ..where((t) => t.routine.equals(routineId))
-      ..orderBy([(t) => OrderingTerm.asc(t.position)]);
-    final entries = await query.get();
-    for (final (position, entry) in entries.indexed) {
-      if (entry.position == position) continue;
-      await _db.managers.practiceRoutineEntriesTable
-          .filter((f) => f.id(entry.id))
-          .update((o) => o(position: Value(position)));
-    }
   }
 
   static const Duration progressLookback = Duration(days: 3);
@@ -1530,8 +1360,6 @@ class PracticeRepository {
         exercise: exerciseId,
         startedAt: startedAt.toUtc(),
         duration: Value(duration),
-        updatedAt: Value(DateTime.now().toUtc()),
-        uploaded: const Value(false),
       ),
     );
     _updatedRecordIds.add((changed: {recordId}, needsUpload: true));
@@ -1547,9 +1375,8 @@ class PracticeRepository {
       throw ArgumentError.value(startedAt, "startedAt", "ends in the future");
     }
     final nextDay = PracticeProgress.startOfDay(
-      PracticeProgress.startOfDay(
-        startedAt,
-      ).add(const Duration(days: 1, hours: 12)),
+      PracticeProgress.startOfDay(startedAt)
+          .add(const Duration(days: 1, hours: 12)),
     );
     if (end.isAfter(nextDay)) {
       throw ArgumentError.value(startedAt, "startedAt", "spans midnight");
@@ -1594,8 +1421,6 @@ class PracticeRepository {
         startedAt: startedAt.toUtc(),
         duration: const Value(Duration.zero),
         runningSince: Value(runningSince.toUtc()),
-        updatedAt: Value(DateTime.now().toUtc()),
-        uploaded: const Value(false),
       ),
     );
     return PracticeRecord(
@@ -1609,8 +1434,8 @@ class PracticeRepository {
     );
   }
 
-  /// Updates the stored duration in the database. The record is only
-  /// marked for upload if stop or publish is true.
+  /// Updates the stored duration in the database. The change is only announced
+  /// if stop or publish is true.
   Future<PracticeRecord> checkpointRecord(
     PracticeRecord record, {
     DateTime? now,
@@ -1629,15 +1454,13 @@ class PracticeRepository {
     final changed = <String>{};
     while (!PracticeProgress.sameDay(runningSince!, at)) {
       final dayEnd = PracticeProgress.startOfDay(
-        PracticeProgress.startOfDay(
-          runningSince,
-        ).add(const Duration(days: 1, hours: 12)),
+        PracticeProgress.startOfDay(runningSince)
+            .add(const Duration(days: 1, hours: 12)),
       );
       await _writeRecord(
         current.id,
         duration: current.duration + dayEnd.difference(runningSince),
         runningSince: null,
-        publish: true,
       );
       changed.add(current.id);
       current = await _createRecord(
@@ -1671,7 +1494,6 @@ class PracticeRepository {
       current.id,
       duration: duration,
       runningSince: stop ? null : at,
-      publish: stop || publish,
     );
     if (stop || publish) changed.add(current.id);
     if (changed.isNotEmpty) {
@@ -1692,7 +1514,6 @@ class PracticeRepository {
     String recordId, {
     required Duration duration,
     required DateTime? runningSince,
-    required bool publish,
   }) async {
     await _db.managers.practiceRecordsTable
         .filter((f) => f.id(recordId))
@@ -1700,10 +1521,6 @@ class PracticeRepository {
           (o) => o(
             duration: Value(duration),
             runningSince: Value(runningSince?.toUtc()),
-            updatedAt: publish
-                ? Value(DateTime.now().toUtc())
-                : const Value.absent(),
-            uploaded: publish ? const Value(false) : const Value.absent(),
           ),
         );
   }
@@ -1716,16 +1533,6 @@ class PracticeRepository {
       await _db.managers.practiceRecordsTable
           .filter((f) => f.id.isIn(recordIds))
           .delete();
-      await _db.managers.deletedPracticeRecordsTable.bulkCreate(
-        (o) => recordIds.map(
-          (id) => o(recordId: id, deletedAt: Value(DateTime.now().toUtc())),
-        ),
-        onConflict: DoUpdate.withExcluded(
-          (old, excluded) => DeletedPracticeRecordsTableCompanion.custom(
-            deletedAt: excluded.deletedAt,
-          ),
-        ),
-      );
     });
     _updatedRecordIds.add((changed: recordIds, needsUpload: true));
   }
@@ -1828,13 +1635,7 @@ class PracticeRepository {
     final now = DateTime.now().toUtc();
     await _db.managers.practiceRoutinesTable
         .filter((f) => f.id(routineId))
-        .update(
-          (o) => o(
-            progressResetAt: Value(now),
-            updatedAt: Value(now),
-            uploaded: const Value(false),
-          ),
-        );
+        .update((o) => o(progressResetAt: Value(now)));
     _updatedRoutineIds.add((changed: {routineId}, needsUpload: true));
   }
 
@@ -1845,13 +1646,7 @@ class PracticeRepository {
     final now = DateTime.now().toUtc();
     await _db.managers.exercisesTable
         .filter((f) => f.id(exerciseId))
-        .update(
-          (o) => o(
-            progressResetAt: Value(now),
-            updatedAt: Value(now),
-            uploaded: const Value(false),
-          ),
-        );
+        .update((o) => o(progressResetAt: Value(now)));
     _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
   }
 
@@ -1877,8 +1672,6 @@ class PracticeRepository {
                 ? const Value.absent()
                 : Value(startedAt.toUtc()),
             duration: duration == null ? const Value.absent() : Value(duration),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
           ),
         );
     _updatedRecordIds.add((changed: {recordId}, needsUpload: true));
@@ -1926,7 +1719,10 @@ class PracticeRepository {
     if (entry == null) return null;
     final query = _db.select(_db.practiceRoutineEntriesTable)
       ..where((t) => t.routine.equals(entry.routine))
-      ..orderBy([(t) => OrderingTerm.asc(t.position)]);
+      ..orderBy([
+        (t) => OrderingTerm.asc(t.position),
+        (t) => OrderingTerm.asc(t.id),
+      ]);
     final entries = await query.get();
     final index = entries.indexWhere((e) => e.id == routineEntryId);
     if (index < 0) return null;
@@ -2054,49 +1850,6 @@ class PracticeRepository {
     _updatedRecordIds.add((changed: recordIds, needsUpload: false));
   }
 
-  Future<void> deleteAll() async {
-    final wipedCategories = <String>{};
-    final wipedExercises = <String>{};
-    final wipedRoutines = <String>{};
-    final wipedRecords = <String>{};
-    await _db.transaction(() async {
-      wipedCategories.addAll(
-        await _db.managers.exerciseCategoriesTable.map((c) => c.id).get(),
-      );
-      wipedExercises.addAll(
-        await _db.managers.exercisesTable.map((e) => e.id).get(),
-      );
-      wipedRoutines.addAll(
-        await _db.managers.practiceRoutinesTable.map((r) => r.id).get(),
-      );
-      wipedRecords.addAll(
-        await _db.managers.practiceRecordsTable.map((r) => r.id).get(),
-      );
-
-      await _db.managers.practiceRecordsTable.delete();
-      await _db.managers.practiceRoutinesTable.delete();
-      await _db.managers.exercisesTable.delete();
-      await _db.managers.exerciseCategoriesTable.delete();
-
-      await _db.managers.deletedPracticeRecordsTable.delete();
-      await _db.managers.deletedPracticeRoutinesTable.delete();
-      await _db.managers.deletedExercisesTable.delete();
-      await _db.managers.deletedExerciseCategoriesTable.delete();
-    });
-    if (wipedCategories.isNotEmpty) {
-      _updatedCategoryIds.add((changed: wipedCategories, needsUpload: false));
-    }
-    if (wipedExercises.isNotEmpty) {
-      _updatedExerciseIds.add((changed: wipedExercises, needsUpload: false));
-    }
-    if (wipedRoutines.isNotEmpty) {
-      _updatedRoutineIds.add((changed: wipedRoutines, needsUpload: false));
-    }
-    if (wipedRecords.isNotEmpty) {
-      _updatedRecordIds.add((changed: wipedRecords, needsUpload: false));
-    }
-  }
-
   void remoteChangedExercises(Set<String> exerciseIds) {
     if (exerciseIds.isEmpty) return;
     _updatedExerciseIds.add((changed: exerciseIds, needsUpload: false));
@@ -2110,16 +1863,5 @@ class PracticeRepository {
   void remoteChangedRoutines(Set<String> routineIds) {
     if (routineIds.isEmpty) return;
     _updatedRoutineIds.add((changed: routineIds, needsUpload: false));
-  }
-
-  Future<void> _markUpdated(String exerciseId) async {
-    await _db.managers.exercisesTable
-        .filter((f) => f.id(exerciseId))
-        .update(
-          (o) => o(
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
-          ),
-        );
   }
 }

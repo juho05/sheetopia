@@ -15,12 +15,13 @@ import 'package:provider/provider.dart';
 import 'package:sheetopia/data/repositories/scores/difficulty.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/services/database/database.dart';
-import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/common/difficulty.dart';
 import 'package:sheetopia/ui/edit_score/edit_score_form.dart';
 import 'package:sheetopia/ui/edit_score/edit_score_viewmodel.dart';
+
+import '../test_files.dart';
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -34,14 +35,14 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     await db.managers.scoresTable.create(
       (o) => o(
         id: "a",
         title: "Title",
-        searchText: " title ",
-        fileType: FileType.pdf,
-        fileDownloaded: false,
+        searchText: const Value(" title "),
+        file: testReference("a"),
       ),
     );
   });

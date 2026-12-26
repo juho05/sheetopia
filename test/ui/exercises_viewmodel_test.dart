@@ -16,6 +16,8 @@ import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/practice/exercises_viewmodel.dart';
 
+import '../test_files.dart';
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -28,7 +30,7 @@ void main() {
   Future<String> insertCategory(String name, int position) async {
     final id = db.newId();
     await db.managers.exerciseCategoriesTable.create(
-      (o) => o(id: id, name: name, position: position),
+      (o) => o(id: id, name: name, position: testPosition(position)),
     );
     return id;
   }
@@ -66,6 +68,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
     viewModel = ExercisesViewModel(repo: repo, scoresRepo: scoresRepo);

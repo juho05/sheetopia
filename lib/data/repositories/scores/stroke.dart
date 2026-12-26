@@ -84,27 +84,11 @@ class Stroke {
   }
 }
 
-String? encodeAnnotations(Map<int, List<Stroke>> pages) {
-  final result = <String, dynamic>{};
-  for (final entry in pages.entries) {
-    if (entry.value.isEmpty) continue;
-    result['${entry.key}'] = entry.value.map((s) => s.toJson()).toList();
-  }
-  if (result.isEmpty) return null;
-  return jsonEncode(result);
-}
+/// The value of `score_annotations.strokes`.
+String encodeStrokes(List<Stroke> strokes) =>
+    jsonEncode([for (final stroke in strokes) stroke.toJson()]);
 
-Map<int, List<Stroke>> decodeAnnotations(String? data) {
-  if (data == null || data.isEmpty) return {};
-  final json = jsonDecode(data) as Map<String, dynamic>;
-  final result = <int, List<Stroke>>{};
-  for (final entry in json.entries) {
-    final strokes = (entry.value as List<dynamic>)
-        .map((e) => Stroke.tryFromJson(e as Map<String, dynamic>))
-        .nonNulls
-        .toList();
-    if (strokes.isEmpty) continue;
-    result[int.parse(entry.key)] = strokes;
-  }
-  return result;
-}
+List<Stroke> decodeStrokes(String data) => (jsonDecode(data) as List<dynamic>)
+    .map((e) => Stroke.tryFromJson(e as Map<String, dynamic>))
+    .nonNulls
+    .toList();

@@ -11,15 +11,8 @@ import 'package:drift/drift.dart';
 class ExerciseCategoriesTable extends Table {
   late final id = text()();
   late final name = text()();
-  late final position = integer()();
 
-  late final updatedAt = dateTime().clientDefault(
-    () => DateTime.now().toUtc(),
-  )();
-
-  // non-null means the row was restored by an import and the server has not accepted the restore
-  late final writtenAt = dateTime().nullable()();
-  late final uploaded = boolean().withDefault(const Constant(false))();
+  late final position = text()();
 
   @override
   String? get tableName => "exercise_categories";

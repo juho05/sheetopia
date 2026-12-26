@@ -17,11 +17,12 @@ import 'package:sheetopia/data/repositories/keyvalue/key_value_repository.dart';
 import 'package:sheetopia/data/repositories/settings/settings_repository.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/services/database/database.dart';
-import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/home/score_grid_cell.dart';
 import 'package:sheetopia/ui/setlists/add_scores_dialog.dart';
+
+import '../test_files.dart';
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -37,12 +38,10 @@ void main() {
       (o) => o(
         id: id,
         title: title,
-        searchText: " ${title.toLowerCase()} ",
-        fileDownloaded: false,
-        fileType: FileType.pdf,
+        searchText: Value(" ${title.toLowerCase()} "),
+        file: testReference(id),
         lastOpened: Value(timestamp),
-        metadataUpdatedAt: Value(timestamp),
-        fileUpdatedAt: Value(timestamp),
+        fileChangedAt: Value(timestamp),
       ),
     );
   }
@@ -54,6 +53,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
   });
 

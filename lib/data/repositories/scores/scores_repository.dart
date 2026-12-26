@@ -15,9 +15,7 @@ import 'dart:ui';
 import 'package:diacritic/diacritic.dart';
 import 'package:drift/drift.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
-import 'package:path_provider/path_provider.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sheetopia/data/repositories/logger/log.dart';
 import 'package:sheetopia/data/repositories/scores/difficulty.dart';
@@ -27,6 +25,7 @@ import 'package:sheetopia/data/repositories/scores/score.dart';
 import 'package:sheetopia/data/repositories/scores/score_bookmark.dart';
 import 'package:sheetopia/data/repositories/scores/stroke.dart';
 import 'package:sheetopia/data/repositories/scores/tag.dart';
+import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/database/instr_expression.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
@@ -35,7 +34,7 @@ import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/score_processing/page_margins.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/utils/compare_names.dart';
-import 'package:sheetopia/utils/id_path.dart';
+import 'package:sheetopia/utils/hash_file.dart';
 
 sealed class ScoreFileException implements Exception {
   const ScoreFileException();
@@ -82,10 +81,36 @@ class PasswordProtectedPdfException extends ScoreFileException {
   String toString() => "Password protected PDF: $fileName";
 }
 
+enum ScoreStatus {
+  /// Imported for an exercise that is not created yet.
+  uncreatedParent,
+
+  /// Imported, but the user has not edited it on the import page yet.
+  needsFirstEdit,
+
+  created,
+}
+
+/// What a deleted score was part of.
+typedef ScoreParents = ({
+  Set<String> setlists,
+  Set<String> exercises,
+  Set<String> routines,
+});
+
+typedef _NewFile = ({File temporary, String hash, int size, String reference});
+
 class ScoresRepository {
   final Database _db;
   final ThumbnailService _thumbnailService;
   final PdfValidationService _pdfValidationService;
+  final LocalFiles _localFiles;
+
+  /// In the order of the import.
+  final LinkedHashSet<String> _waitingForEdit = LinkedHashSet();
+
+  // TODO keep the files in staged_exercise_files until the exercise is saved
+  final Set<String> _withoutParent = {};
 
   static const List<XTypeGroup> scoreFileTypeGroup = [
     XTypeGroup(
@@ -120,6 +145,11 @@ class ScoresRepository {
 
   Stream<Set<String>> get deletedScoreIds => _deletedScoreIds.stream;
 
+  final PublishSubject<ScoreParents> _deletedFrom = PublishSubject();
+
+  /// What the scores that were just deleted on this device were part of.
+  Stream<ScoreParents> get deletedFrom => _deletedFrom.stream;
+
   final BehaviorSubject<Set<String>> _untaggedExerciseIds = BehaviorSubject();
 
   Stream<Set<String>> get untaggedExerciseIds => _untaggedExerciseIds.stream;
@@ -136,6 +166,7 @@ class ScoresRepository {
     required this._db,
     required this._thumbnailService,
     required this._pdfValidationService,
+    required this._localFiles,
   });
 
   Future<Score?> getScore(String id) async {
@@ -152,6 +183,7 @@ class ScoresRepository {
     if (result == null) return null;
     final score = result.$1;
     final data = result.$2;
+    final files = await filesOf([score.file]);
 
     return _toScore(
       score,
@@ -166,37 +198,15 @@ class ScoresRepository {
               .toList()
             ..sort(compareNames),
       tags: await _getScoreTags(score.id),
+      file: files[score.file],
     );
   }
 
-  Future<String?> getNextScoreIdThatNeedsEdit({String? skipId}) async {
-    final q = _db.selectOnly(_db.scoresTable);
-    q.addColumns([_db.scoresTable.id]);
-    q.where(_db.scoresTable.status.equals(ScoreStatus.needsFirstEdit.name));
-    if (skipId != null) {
-      q.where(_db.scoresTable.id.equals(skipId).not());
-    }
-    q.orderBy([
-      OrderingTerm.asc(_db.scoresTable.metadataUpdatedAt),
-      OrderingTerm.asc(_db.scoresTable.id),
-    ]);
-    q.limit(1);
-    final result = await q.getSingleOrNull();
-    return result?.read(_db.scoresTable.id);
-  }
+  String? getNextScoreIdThatNeedsEdit({String? skipId}) =>
+      _waitingForEdit.where((id) => id != skipId).firstOrNull;
 
-  Future<List<Score>> getScoresWithUncreatedParent({
-    required ScoreType type,
-  }) async {
-    final rows =
-        await (_db.select(_db.scoresTable)..where(
-              (t) =>
-                  t.type.equals(type.name) &
-                  t.status.equals(ScoreStatus.uncreatedParent.name),
-            ))
-            .get();
-    return hydrateScores(rows);
-  }
+  Future<List<Score>> getScoresWithUncreatedParent() =>
+      getScoresById(_withoutParent);
 
   // in the order of the given ids, ids without a score are skipped
   Future<List<Score>> getScoresById(Iterable<String> scoreIds) async {
@@ -216,25 +226,32 @@ class ScoresRepository {
     final scoreGenres = await _getScoresGenres(ids);
     final scoreInstruments = await _getScoresInstruments(ids);
     final scoreTags = await _getScoresTags(ids);
+    final files = await filesOf(rows.map((row) => row.file));
 
-    return Future.wait(
-      rows.map(
-        (row) => _toScore(
-          row,
-          genres: scoreGenres[row.id] ?? const [],
-          instruments: scoreInstruments[row.id] ?? const [],
-          tags: scoreTags[row.id] ?? const [],
-        ),
-      ),
-    );
+    return rows
+        .map(
+          (row) => _toScore(
+            row,
+            genres: scoreGenres[row.id] ?? const [],
+            instruments: scoreInstruments[row.id] ?? const [],
+            tags: scoreTags[row.id] ?? const [],
+            file: files[row.file],
+          ),
+        )
+        .toList();
   }
 
-  Future<Score> _toScore(
+  /// The files that are on this device (reference -> file).
+  Future<Map<String, File>> filesOf(Iterable<String> references) =>
+      _localFiles.findHeld(references);
+
+  Score _toScore(
     ScoresTableData score, {
     required List<String> genres,
     required List<String> instruments,
     required List<Tag> tags,
-  }) async {
+    required File? file,
+  }) {
     return Score(
       id: score.id,
       title: score.title,
@@ -246,17 +263,12 @@ class ScoresRepository {
       sourceLink: score.sourceLink,
       notes: score.notes,
       difficulty: Difficulty.fromLevel(score.difficulty),
-      annotations: score.annotations,
       genres: genres,
       instruments: instruments,
       tags: tags,
       type: score.type,
-      metadataUpdatedAt: score.metadataUpdatedAt.toUtc(),
-      fileUpdatedAt: score.fileUpdatedAt.toUtc(),
-      fileType: score.fileType,
-      file: score.fileDownloaded
-          ? await scoreFile(score.id, score.fileType)
-          : null,
+      fileReference: score.file,
+      file: file,
       processingVersion: score.processingVersion,
       backgroundColor: score.backgroundColor != null
           ? Color(score.backgroundColor!)
@@ -578,22 +590,7 @@ class ScoresRepository {
     final scores = (await q.get())
         .map((row) => row.readTable(_db.scoresTable))
         .toList();
-    final scoreIds = scores.map((s) => s.id).toList();
-
-    final scoreGenres = await _getScoresGenres(scoreIds);
-    final scoreInstruments = await _getScoresInstruments(scoreIds);
-    final scoreTags = await _getScoresTags(scoreIds);
-
-    return Future.wait(
-      scores.map(
-        (s) => _toScore(
-          s,
-          genres: scoreGenres[s.id] ?? const [],
-          instruments: scoreInstruments[s.id] ?? const [],
-          tags: scoreTags[s.id] ?? const [],
-        ),
-      ),
-    );
+    return hydrateScores(scores);
   }
 
   Future<Map<String, List<String>>> _getScoresGenres(
@@ -635,13 +632,8 @@ class ScoresRepository {
             .filter((f) => f.scoreTagsTableRefs((f) => f.score.id(scoreId)))
             .get())
         .map(
-          (t) => Tag(
-            id: t.id,
-            name: t.name,
-            color: Color(t.color),
-            type: t.type,
-            updatedAt: t.updatedAt.toUtc(),
-          ),
+          (t) =>
+              Tag(id: t.id, name: t.name, color: Color(t.color), type: t.type),
         )
         .toList()
       ..sort(Tag.compareByName);
@@ -662,7 +654,6 @@ class ScoresRepository {
         name: t.$1.name,
         color: Color(t.$1.color),
         type: t.$1.type,
-        updatedAt: t.$1.updatedAt.toUtc(),
       );
       for (final s
           in t.$2.scoreTagsTableRefs.prefetchedData ?? <ScoreTagsTableData>[]) {
@@ -723,24 +714,14 @@ class ScoresRepository {
               searchText: Value(
                 generateSearchText([searchTitle, composer, arranger, partOf]),
               ),
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
             ),
           );
-      await updateScoreStatus([scoreId]);
+      _waitingForEdit.removeAll([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
 
-  Future<void> updateScoreStatus(Iterable<String> scoreIds) async {
-    if (scoreIds.isEmpty) return;
-    await _db.managers.scoresTable
-        .filter(
-          (f) =>
-              f.id.isIn(scoreIds) & f.status.equals(ScoreStatus.needsFirstEdit),
-        )
-        .update((o) => o(status: const Value(ScoreStatus.created)));
-  }
+  void markEdited(String scoreId) => _waitingForEdit.remove(scoreId);
 
   Future<void> updateScoreTitle(String scoreId, String title) async {
     await _db.transaction(() async {
@@ -764,11 +745,9 @@ class ScoresRepository {
               searchText: Value(
                 generateSearchText([title, composer, arranger, partOf]),
               ),
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
             ),
           );
-      await updateScoreStatus([scoreId]);
+      _waitingForEdit.removeAll([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
@@ -787,11 +766,9 @@ class ScoresRepository {
               sourceLink: source.isNotEmpty && sourceLink.isNotEmpty
                   ? Value(sourceLink)
                   : const Value(null),
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
             ),
           );
-      await updateScoreStatus([scoreId]);
+      _waitingForEdit.removeAll([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
@@ -811,14 +788,8 @@ class ScoresRepository {
     await _db.transaction(() async {
       await _db.managers.scoresTable
           .filter((f) => f.id.isIn(scoreIds))
-          .update(
-            (o) => o(
-              difficulty: Value(difficulty?.level),
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
-            ),
-          );
-      await updateScoreStatus(scoreIds);
+          .update((o) => o(difficulty: Value(difficulty?.level)));
+      _waitingForEdit.removeAll(scoreIds);
     });
     _updatedScoreIds.add((changed: scoreIds.toSet(), remoteTriggered: false));
   }
@@ -838,14 +809,8 @@ class ScoresRepository {
     await _db.transaction(() async {
       await _db.managers.scoresTable
           .filter((f) => f.id.isIn(scoreIds))
-          .update(
-            (o) => o(
-              musicalKey: Value(musicalKey?.name),
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
-            ),
-          );
-      await updateScoreStatus(scoreIds);
+          .update((o) => o(musicalKey: Value(musicalKey?.name)));
+      _waitingForEdit.removeAll(scoreIds);
     });
     _updatedScoreIds.add((changed: scoreIds.toSet(), remoteTriggered: false));
   }
@@ -865,11 +830,9 @@ class ScoresRepository {
               sourceLink: source.isNotEmpty && sourceLink.isNotEmpty
                   ? Value(sourceLink)
                   : const Value(null),
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
             ),
           );
-      await updateScoreStatus(scoreIds);
+      _waitingForEdit.removeAll(scoreIds);
     });
     _updatedScoreIds.add((changed: scoreIds.toSet(), remoteTriggered: false));
   }
@@ -917,8 +880,6 @@ class ScoresRepository {
               partOf: partOf == null
                   ? const Value.absent()
                   : Value(partOf.isNotEmpty ? partOf : null),
-              metadataUpdatedAt: Value(DateTime.now().toUtc()),
-              metadataUploaded: const Value(false),
             ),
           );
 
@@ -950,7 +911,7 @@ class ScoresRepository {
           );
         }
       });
-      await updateScoreStatus(scoreIds);
+      _waitingForEdit.removeAll(scoreIds);
     });
     _updatedScoreIds.add((changed: scoreIds.toSet(), remoteTriggered: false));
   }
@@ -963,11 +924,13 @@ class ScoresRepository {
   }
 
   Future<Map<int, List<Stroke>>> getAnnotations(String scoreId) async {
-    final query = _db.selectOnly(_db.scoresTable)
-      ..addColumns([_db.scoresTable.annotations])
-      ..where(_db.scoresTable.id.equals(scoreId));
-    final row = await query.getSingleOrNull();
-    return decodeAnnotations(row?.read(_db.scoresTable.annotations));
+    final rows = await _db.managers.scoreAnnotationsTable
+        .filter((f) => f.score.id(scoreId))
+        .get();
+    final pages = {
+      for (final row in rows) row.page: decodeStrokes(row.strokes),
+    };
+    return pages..removeWhere((_, strokes) => strokes.isEmpty);
   }
 
   Future<bool> getCropExcluded(String scoreId) async {
@@ -981,13 +944,7 @@ class ScoresRepository {
   Future<void> setCropExcluded(String scoreId, bool excluded) async {
     await _db.managers.scoresTable
         .filter((f) => f.id(scoreId))
-        .update(
-          (o) => o(
-            cropExcluded: Value(excluded),
-            metadataUpdatedAt: Value(DateTime.now().toUtc()),
-            metadataUploaded: const Value(false),
-          ),
-        );
+        .update((o) => o(cropExcluded: Value(excluded)));
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
 
@@ -1017,7 +974,6 @@ class ScoresRepository {
               ScoreBookmarksTableCompanion.custom(label: excluded.label),
         ),
       );
-      await _markMetadataChanged([scoreId]);
       return true;
     });
     if (written) {
@@ -1042,7 +998,6 @@ class ScoresRepository {
         ),
         mode: InsertMode.insertOrIgnore,
       );
-      await _markMetadataChanged([scoreId]);
       return true;
     });
     if (written) {
@@ -1059,27 +1014,12 @@ class ScoresRepository {
   }
 
   Future<void> removeBookmark(String scoreId, int page) async {
-    final removed = await _db.transaction(() async {
-      final removed = await _db.managers.scoreBookmarksTable
-          .filter((f) => f.score.id(scoreId) & f.page.equals(page))
-          .delete();
-      if (removed > 0) await _markMetadataChanged([scoreId]);
-      return removed;
-    });
+    final removed = await _db.managers.scoreBookmarksTable
+        .filter((f) => f.score.id(scoreId) & f.page.equals(page))
+        .delete();
     if (removed > 0) {
       _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
     }
-  }
-
-  Future<void> _markMetadataChanged(Iterable<String> scoreIds) async {
-    await _db.managers.scoresTable
-        .filter((f) => f.id.isIn(scoreIds))
-        .update(
-          (o) => o(
-            metadataUpdatedAt: Value(DateTime.now().toUtc()),
-            metadataUploaded: const Value(false),
-          ),
-        );
   }
 
   Future<PageMargins?> getPageMargins(String scoreId) async {
@@ -1112,15 +1052,30 @@ class ScoresRepository {
     String scoreId,
     Map<int, List<Stroke>> pages,
   ) async {
-    await _db.managers.scoresTable
-        .filter((f) => f.id(scoreId))
-        .update(
-          (o) => o(
-            annotations: Value(encodeAnnotations(pages)),
-            metadataUpdatedAt: Value(DateTime.now().toUtc()),
-            metadataUploaded: const Value(false),
-          ),
-        );
+    final written = {
+      for (final MapEntry(key: page, value: strokes) in pages.entries)
+        if (strokes.isNotEmpty) page: encodeStrokes(strokes),
+    };
+    final saved = await _db.transaction(() async {
+      final exists = await _db.managers.scoresTable
+          .filter((f) => f.id(scoreId))
+          .exists();
+      if (!exists) return false;
+      await _db.managers.scoreAnnotationsTable
+          .filter((f) => f.score.id(scoreId) & f.page.isIn(written.keys).not())
+          .delete();
+      await _db.managers.scoreAnnotationsTable.bulkCreate(
+        (o) => written.entries.map(
+          (e) => o(score: scoreId, page: e.key, strokes: e.value),
+        ),
+        onConflict: DoUpdate.withExcluded(
+          (old, excluded) =>
+              ScoreAnnotationsTableCompanion.custom(strokes: excluded.strokes),
+        ),
+      );
+      return true;
+    });
+    if (!saved) return;
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
 
@@ -1135,7 +1090,6 @@ class ScoresRepository {
         name: name,
         color: color.toARGB32(),
         type: Value(type),
-        updatedAt: Value(DateTime.now().toUtc()),
       ),
     );
     _updatedTagIds.add((changed: {tag.id}, remoteTriggered: false));
@@ -1144,7 +1098,6 @@ class ScoresRepository {
       name: tag.name,
       color: Color(tag.color),
       type: tag.type,
-      updatedAt: tag.updatedAt.toUtc(),
     );
   }
 
@@ -1176,13 +1129,8 @@ class ScoresRepository {
     final rows = await q.get();
     return rows
         .map(
-          (t) => Tag(
-            id: t.id,
-            name: t.name,
-            updatedAt: t.updatedAt.toUtc(),
-            color: Color(t.color),
-            type: t.type,
-          ),
+          (t) =>
+              Tag(id: t.id, name: t.name, color: Color(t.color), type: t.type),
         )
         .toList();
   }
@@ -1199,13 +1147,8 @@ class ScoresRepository {
     final rows = await q.get();
     return rows
         .map(
-          (t) => Tag(
-            id: t.id,
-            name: t.name,
-            updatedAt: t.updatedAt.toUtc(),
-            color: Color(t.color),
-            type: t.type,
-          ),
+          (t) =>
+              Tag(id: t.id, name: t.name, color: Color(t.color), type: t.type),
         )
         .toList();
   }
@@ -1217,14 +1160,7 @@ class ScoresRepository {
   }) async {
     await _db.managers.tagsTable
         .filter((f) => f.id(tagId))
-        .update(
-          (o) => o(
-            name: Value(name),
-            color: Value(color.toARGB32()),
-            updatedAt: Value(DateTime.now().toUtc()),
-            uploaded: const Value(false),
-          ),
-        );
+        .update((o) => o(name: Value(name), color: Value(color.toARGB32())));
     final affectedScores = await _db.managers.scoreTagsTable
         .filter((f) => f.tag.id(tagId))
         .map((s) => s.score)
@@ -1247,13 +1183,6 @@ class ScoresRepository {
           .map((e) => e.exercise)
           .get();
       await _db.managers.tagsTable.filter((f) => f.id(tagId)).delete();
-      await _db.managers.deletedTagsTable.create(
-        (o) => o(tagId: tagId, deletedAt: Value(DateTime.now().toUtc())),
-        onConflict: DoUpdate.withExcluded(
-          (old, excluded) =>
-              DeletedTagsTableCompanion.custom(deletedAt: excluded.deletedAt),
-        ),
-      );
       _updatedScoreIds.add((
         changed: affectedScores.toSet(),
         remoteTriggered: false,
@@ -1274,8 +1203,7 @@ class ScoresRepository {
         (o) => instruments.map((i) => o(score: scoreId, instrument: i)),
         onConflict: DoNothing(),
       );
-      await _markMetadataChanged([scoreId]);
-      await updateScoreStatus([scoreId]);
+      _waitingForEdit.removeAll([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
@@ -1288,8 +1216,7 @@ class ScoresRepository {
       await _db.managers.instrumentsTable
           .filter((f) => f.score.id(scoreId) & f.instrument.isIn(instruments))
           .delete();
-      await _markMetadataChanged([scoreId]);
-      await updateScoreStatus([scoreId]);
+      _waitingForEdit.removeAll([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
@@ -1300,8 +1227,7 @@ class ScoresRepository {
         (o) => genres.map((g) => o(score: scoreId, genre: g)),
         onConflict: DoNothing(),
       );
-      await _markMetadataChanged([scoreId]);
-      await updateScoreStatus([scoreId]);
+      _waitingForEdit.removeAll([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
@@ -1314,8 +1240,7 @@ class ScoresRepository {
       await _db.managers.genresTable
           .filter((f) => f.score.id(scoreId) & f.genre.isIn(genres))
           .delete();
-      await _markMetadataChanged([scoreId]);
-      await updateScoreStatus([scoreId]);
+      _waitingForEdit.removeAll([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
@@ -1341,8 +1266,7 @@ class ScoresRepository {
             )
             .delete();
       }
-      await _markMetadataChanged(scoreIds);
-      await updateScoreStatus(scoreIds);
+      _waitingForEdit.removeAll(scoreIds);
     });
     _updatedScoreIds.add((changed: scoreIds.toSet(), remoteTriggered: false));
   }
@@ -1371,8 +1295,7 @@ class ScoresRepository {
             )
             .delete();
       }
-      await _markMetadataChanged(scoreIds);
-      await updateScoreStatus(scoreIds);
+      _waitingForEdit.removeAll(scoreIds);
     });
     _updatedScoreIds.add((changed: scoreIds.toSet(), remoteTriggered: false));
   }
@@ -1399,8 +1322,7 @@ class ScoresRepository {
             )
             .delete();
       }
-      await _markMetadataChanged(scoreIds);
-      await updateScoreStatus(scoreIds);
+      _waitingForEdit.removeAll(scoreIds);
     });
     _updatedScoreIds.add((changed: scoreIds.toSet(), remoteTriggered: false));
   }
@@ -1411,8 +1333,7 @@ class ScoresRepository {
         (o) => tagIds.map((id) => o(score: scoreId, tag: id)),
         onConflict: DoNothing(),
       );
-      await _markMetadataChanged([scoreId]);
-      await updateScoreStatus([scoreId]);
+      _waitingForEdit.removeAll([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
@@ -1422,8 +1343,7 @@ class ScoresRepository {
       await _db.managers.scoreTagsTable
           .filter((f) => f.score.id(scoreId) & f.tag.id(tagId))
           .delete();
-      await _markMetadataChanged([scoreId]);
-      await updateScoreStatus([scoreId]);
+      _waitingForEdit.removeAll([scoreId]);
     });
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
   }
@@ -1433,144 +1353,112 @@ class ScoresRepository {
     required ScoreStatus status,
     ScoreType type = ScoreType.score,
   }) async {
-    List<Score> scores = [];
-    final List<Directory> createdDirs = [];
+    final imported = <({String id, String title, _NewFile file})>[];
     try {
-      for (final f in files) {
-        final fileType = await _getFileType(f);
-        if (fileType == null) {
-          throw InvalidFileTypeException(filePath: f.path);
+      for (final file in files) {
+        imported.add((
+          id: _db.newId(),
+          title: path.basenameWithoutExtension(file.name),
+          file: await _prepareFile(file),
+        ));
+      }
+
+      final now = DateTime.now().toUtc();
+      await _db.transaction(() async {
+        for (final score in imported) {
+          await _keepFile(score.file);
         }
-
-        final id = _db.newId();
-        final title = path.basenameWithoutExtension(f.name);
-
-        createdDirs.add(await createScoreDir(id));
-        final file = await scoreFile(id, fileType);
-
-        await f.saveTo(file.path);
-        await _validateFile(file, fileType, name: f.name);
-
-        final now = DateTime.now().toUtc();
-        scores.add(
-          Score(
-            id: id,
-            title: title,
-            composer: null,
-            arranger: null,
-            partOf: null,
-            musicalKey: null,
-            source: null,
-            sourceLink: null,
-            notes: null,
-            difficulty: null,
-            annotations: null,
-            genres: const [],
-            instruments: const [],
-            tags: const [],
-            type: type,
-            fileUpdatedAt: now,
-            metadataUpdatedAt: now,
-            fileType: fileType,
-            file: file,
-            processingVersion: null,
-            backgroundColor: null,
-            cropExcluded: false,
+        await _db.managers.scoresTable.bulkCreate(
+          (o) => imported.map(
+            (score) => o(
+              id: score.id,
+              title: score.title,
+              file: score.file.reference,
+              type: Value(type),
+              searchText: Value(generateSearchText([score.title])),
+              fileChangedAt: Value(now),
+            ),
           ),
         );
+      });
+    } finally {
+      for (final score in imported) {
+        await _deleteIfExists(score.file.temporary);
       }
-
-      await _db.managers.scoresTable.bulkCreate(
-        (o) => scores.map(
-          (s) => o(
-            id: s.id,
-            title: s.title,
-            searchText: generateSearchText([s.title]),
-            metadataUpdatedAt: Value(s.metadataUpdatedAt.toUtc()),
-            fileUpdatedAt: Value(s.fileUpdatedAt.toUtc()),
-            fileDownloaded: true,
-            fileType: s.fileType,
-            type: Value(s.type),
-            status: Value(status),
-          ),
-        ),
-      );
-    } catch (_) {
-      for (final dir in createdDirs) {
-        try {
-          await dir.delete(recursive: true);
-        } catch (_) {}
-      }
-      rethrow;
     }
 
-    final ids = scores.map((s) => s.id).toSet();
+    final ids = imported.map((score) => score.id).toSet();
+    switch (status) {
+      case ScoreStatus.needsFirstEdit:
+        _waitingForEdit.addAll(ids);
+      case ScoreStatus.uncreatedParent:
+        _withoutParent.addAll(ids);
+      case ScoreStatus.created:
+        break;
+    }
     _updatedScoreIds.add((changed: ids, remoteTriggered: false));
     _processingRequests.add(ids);
-    return scores;
+    return getScoresById(ids);
   }
 
-  static Future<void> replaceFile(File source, File target) async {
+  /// Copies [file] next to the local files and checks it. The caller has to
+  /// delete the copy if it does not end up in [_keepFile].
+  Future<_NewFile> _prepareFile(XFile file) async {
+    final fileType = await _getFileType(file);
+    if (fileType == null) throw InvalidFileTypeException(filePath: file.path);
+
+    final temporary = _localFiles.newTempFile();
     try {
-      await source.rename(target.path);
-    } on FileSystemException {
-      await source.copy(target.path);
-      try {
-        await source.delete();
-      } catch (_) {}
+      await temporary.parent.create(recursive: true);
+      await file.saveTo(temporary.path);
+      await _validateFile(temporary, fileType, name: file.name);
+      final (:hash, :size) = await hashFile(temporary.path);
+      return (
+        temporary: temporary,
+        hash: hash,
+        size: size,
+        reference: "$hash${fileTypeExtension(fileType)}",
+      );
+    } catch (_) {
+      await _deleteIfExists(temporary);
+      rethrow;
+    }
+  }
+
+  /// Has to run in the transaction that writes the row using the file.
+  Future<void> _keepFile(_NewFile file) =>
+      _localFiles.keep(file.temporary, file.hash, file.size);
+
+  static Future<void> _deleteIfExists(File file) async {
+    try {
+      if (await file.exists()) await file.delete();
+    } on FileSystemException catch (e, st) {
+      // deleted at a later launch
+      Log.warn("Could not delete a temporary file", e: e, st: st);
     }
   }
 
   Future<void> updateScoreFile(String scoreId, XFile file) async {
-    final score = (await getScore(scoreId))!;
-
-    final fileType = await _getFileType(file);
-    if (fileType == null) {
-      throw InvalidFileTypeException(filePath: file.path);
-    }
-
-    final target = await scoreFile(scoreId, fileType);
-    final newFile = File("${target.path}.new");
-    try {
-      await createScoreDir(scoreId);
-      await file.saveTo(newFile.path);
-      await _validateFile(newFile, fileType, name: file.name);
-    } catch (_) {
-      try {
-        await newFile.delete();
-      } catch (_) {}
-      rethrow;
-    }
-
+    final newFile = await _prepareFile(file);
     try {
       await _db.transaction(() async {
+        await _keepFile(newFile);
         await _db.managers.scoresTable
             .filter((f) => f.id(scoreId))
             .update(
               (o) => o(
-                fileUpdatedAt: Value(DateTime.now().toUtc()),
-                fileType: Value(fileType),
-                fileUploaded: const Value(false),
-                fileDownloaded: const Value(true),
+                file: Value(newFile.reference),
+                fileChangedAt: Value(DateTime.now().toUtc()),
               ),
             );
         await _db.clearProcessingResult(scoreId);
-        await updateScoreStatus([scoreId]);
-        await replaceFile(newFile, target);
       });
-    } catch (_) {
-      try {
-        await newFile.delete();
-      } catch (_) {}
-      rethrow;
+    } finally {
+      await _deleteIfExists(newFile.temporary);
     }
+    _waitingForEdit.remove(scoreId);
 
     await _thumbnailService.invalidateThumbnails([scoreId]);
-    if (fileTypeExtension(fileType) != fileTypeExtension(score.fileType)) {
-      try {
-        await (await scoreFile(score.id, score.fileType)).delete();
-      } catch (_) {}
-    }
     _updatedScoreIds.add((changed: {scoreId}, remoteTriggered: false));
     _processingRequests.add({scoreId});
   }
@@ -1731,141 +1619,68 @@ class ScoresRepository {
 
   Future<void> deleteScores(Set<String> scoreIds) async {
     if (scoreIds.isEmpty) return;
-    await _db.transaction(() async {
+    final parents = await _db.transaction(() async {
+      final parents = await _parentsOf(scoreIds);
       await _db.managers.scoresTable
           .filter((f) => f.id.isIn(scoreIds))
           .delete();
-      await _db.managers.deletedScoresTable.bulkCreate(
-        (o) => scoreIds.map(
-          (scoreId) =>
-              o(scoreId: scoreId, deletedAt: Value(DateTime.now().toUtc())),
-        ),
-        onConflict: DoUpdate.withExcluded(
-          (old, excluded) =>
-              DeletedScoresTableCompanion.custom(deletedAt: excluded.deletedAt),
-        ),
-      );
+      return parents;
     });
+    _forget(scoreIds);
 
-    for (final scoreId in scoreIds) {
-      await cleanupScoreFilesAfterDelete(scoreId);
-    }
+    await _thumbnailService.invalidateThumbnails(scoreIds);
     _updatedScoreIds.add((changed: scoreIds, remoteTriggered: false));
     _deletedScoreIds.add(scoreIds);
+    _deletedFrom.add(parents);
+  }
+
+  void _forget(Set<String> deletedIds) {
+    _waitingForEdit.removeAll(deletedIds);
+    _withoutParent.removeAll(deletedIds);
+  }
+
+  Future<ScoreParents> _parentsOf(Set<String> scoreIds) async {
+    Future<Set<String>> select(
+      TableInfo table,
+      GeneratedColumn<String> parent,
+      GeneratedColumn<String> score,
+    ) async {
+      final query = _db.selectOnly(table, distinct: true)
+        ..addColumns([parent])
+        ..where(score.isIn(scoreIds));
+      return {for (final row in await query.get()) row.read(parent)!};
+    }
+
+    final setlistEntries = _db.setlistEntriesTable;
+    final exerciseScores = _db.exerciseScoresTable;
+    final routineEntries = _db.practiceRoutineEntriesTable;
+    return (
+      setlists: await select(
+        setlistEntries,
+        setlistEntries.setlist,
+        setlistEntries.score,
+      ),
+      exercises: await select(
+        exerciseScores,
+        exerciseScores.exercise,
+        exerciseScores.score,
+      ),
+      routines: await select(
+        routineEntries,
+        routineEntries.routine,
+        routineEntries.defaultScore,
+      ),
+    );
   }
 
   /// Do not call this while the user could be on a page where they create
   /// one such parent.
-  Future<void> deleteScoresWithUncreatedParent() async {
-    final q = _db.selectOnly(_db.scoresTable);
-    q.addColumns([_db.scoresTable.id]);
-    q.where(_db.scoresTable.status.equals(ScoreStatus.uncreatedParent.name));
-    final scoreIds = (await q.get())
-        .map((r) => r.read(_db.scoresTable.id))
-        .nonNulls;
-    await deleteScores(scoreIds.toSet());
-  }
+  Future<void> deleteScoresWithUncreatedParent() =>
+      deleteScores(Set.of(_withoutParent));
 
-  /// Deletes all scores not of type score that have no owner.
-  /// Scores stored or modified in the last 3h are not deleted.
-  Future<void> deleteAbandonedScores() async {
-    final cutoff = DateTime.now().subtract(const Duration(hours: 3)).toUtc();
-    final linkedScoreIds = _db.selectOnly(_db.exerciseScoresTable)
-      ..addColumns([_db.exerciseScoresTable.score]);
-    final query = _db.selectOnly(_db.scoresTable)
-      ..addColumns([_db.scoresTable.id])
-      ..where(
-        _db.scoresTable.type.equalsValue(ScoreType.exercise) &
-            _db.scoresTable.id.isNotInQuery(linkedScoreIds) &
-            _db.scoresTable.insertedAt.isSmallerThanValue(cutoff) &
-            _db.scoresTable.metadataUpdatedAt.isSmallerThanValue(cutoff) &
-            _db.scoresTable.fileUpdatedAt.isSmallerThanValue(cutoff),
-      );
-    await deleteScores(
-      (await query.get())
-          .map((row) => row.read(_db.scoresTable.id))
-          .nonNulls
-          .toSet(),
-    );
-  }
-
-  static const _cleanupRetries = 5;
-  static const _cleanupInitialDelay = Duration(milliseconds: 500);
-
-  final Set<String> _pendingCleanups = {};
-
-  Future<void> cleanupScoreFilesAfterDelete(String scoreId) async {
-    final Directory dir;
-    try {
-      dir = await scoreDir(scoreId);
-      await _thumbnailService.invalidateThumbnails([scoreId]);
-    } catch (e, st) {
-      Log.error(
-        "Failed to clean up files of deleted score $scoreId",
-        e: e,
-        st: st,
-      );
-      return;
-    }
-    if (_pendingCleanups.contains(scoreId)) return;
-    try {
-      await _deleteDirIfExists(dir);
-    } on FileSystemException catch (_) {
-      _pendingCleanups.add(scoreId);
-      unawaited(
-        _retryCleanup(
-          scoreId,
-          dir,
-        ).whenComplete(() => _pendingCleanups.remove(scoreId)),
-      );
-    }
-  }
-
-  Future<void> _retryCleanup(String scoreId, Directory dir) async {
-    var delay = _cleanupInitialDelay;
-    for (var i = 0; i < _cleanupRetries; i++, delay *= 2) {
-      await Future.delayed(delay);
-      try {
-        await _db.transaction(() async {
-          if (await _db.managers.scoresTable
-              .filter((f) => f.id(scoreId))
-              .exists()) {
-            return;
-          }
-          await _deleteDirIfExists(dir);
-        });
-        return;
-      } catch (e, st) {
-        if (i == _cleanupRetries - 1) {
-          Log.error(
-            "Failed to clean up files of deleted score $scoreId",
-            e: e,
-            st: st,
-          );
-        }
-      }
-    }
-  }
-
-  static Future<void> _deleteDirIfExists(Directory dir) async {
-    if (await dir.exists()) await dir.delete(recursive: true);
-  }
-
-  Future<void> deleteAll() async {
-    await _db.transaction(() async {
-      await _db.managers.deletedScoresTable.delete();
-      await _db.managers.deletedTagsTable.delete();
-      await _db.managers.scoresTable.delete();
-      await _db.managers.tagsTable.delete();
-      await _db.managers.instrumentsTable.delete();
-      await _db.managers.genresTable.delete();
-      await _db.managers.scoreBookmarksTable.delete();
-    });
-    _updatedScoreIds.add((changed: {}, remoteTriggered: false));
-    _updatedTagIds.add((changed: {}, remoteTriggered: false));
-    (await scoresDir).delete(recursive: true);
-    _cachedScoresDir = null;
-  }
+  /// The exercise of these scores was created.
+  void markParentCreated(Iterable<String> scoreIds) =>
+      _withoutParent.removeAll(scoreIds);
 
   void remoteChangedTags(Set<String> tagIds) {
     if (tagIds.isEmpty) return;
@@ -1884,41 +1699,8 @@ class ScoresRepository {
 
   void announceDeletedScores(Set<String> scoreIds) {
     if (scoreIds.isEmpty) return;
+    _forget(scoreIds);
     _deletedScoreIds.add(scoreIds);
-  }
-
-  Directory? _cachedScoresDir;
-
-  Future<Directory> get scoresDir async {
-    if (_cachedScoresDir != null) return SynchronousFuture(_cachedScoresDir!);
-    final dir = Directory(
-      path.join(
-        (await getApplicationSupportDirectory()).absolute.path,
-        "scores",
-      ),
-    );
-    await dir.create(recursive: true);
-    _cachedScoresDir = dir;
-    return dir;
-  }
-
-  Future<Directory> scoreDir(String id) async {
-    return Directory(idPath((await scoresDir).path, id));
-  }
-
-  Future<Directory> createScoreDir(String id) async {
-    final dir = await scoreDir(id);
-    await dir.create(recursive: true);
-    return dir;
-  }
-
-  Future<File> scoreFile(String id, FileType fileType) async {
-    return File(
-      path.join(
-        (await scoreDir(id)).path,
-        "score${fileTypeExtension(fileType)}",
-      ),
-    );
   }
 
   static final _whitespaceRegex = RegExp(r'\s+');

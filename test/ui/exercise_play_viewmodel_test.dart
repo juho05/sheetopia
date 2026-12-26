@@ -21,6 +21,8 @@ import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/practice/exercise_play_viewmodel.dart';
 
+import '../test_files.dart';
+
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
   final String root;
@@ -52,12 +54,12 @@ void main() {
       (o) => o(
         id: id,
         title: "Title $id",
-        searchText: "title $id",
-        fileDownloaded: downloaded,
-        fileType: fileType,
+        searchText: Value("title $id"),
+        file: testReference(id, fileType),
         type: const Value(ScoreType.exercise),
       ),
     );
+    if (downloaded) await holdTestFile(db, testReference(id, fileType));
   }
 
   Future<String> createExercise(String name, List<String> scoreIds) {
@@ -100,6 +102,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
   });

@@ -82,7 +82,6 @@ class SetlistDetailViewModel extends ChangeNotifier {
     _setlist = Setlist(
       id: setlist.id,
       name: setlist.name,
-      updatedAt: setlist.updatedAt,
       entryCount: entries.length,
       entries: entries,
     );

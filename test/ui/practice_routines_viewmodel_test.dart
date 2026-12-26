@@ -21,6 +21,8 @@ import 'package:sheetopia/data/services/pdf_validation_service.dart';
 import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/practice/practice_routines_viewmodel.dart';
 
+import '../test_files.dart';
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -45,7 +47,6 @@ void main() {
       name: tag.name,
       color: const Color(0xFFFF0000),
       type: tag.type,
-      updatedAt: tag.updatedAt.toUtc(),
     );
   }
 
@@ -77,7 +78,7 @@ void main() {
           id: db.newId(),
           routine: id,
           exercise: exercise,
-          position: position,
+          position: testPosition(position),
           targetDuration: const Value(Duration(minutes: 5)),
         ),
       );
@@ -95,6 +96,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
     viewModel = PracticeRoutinesViewModel(repo: repo, scoresRepo: scoresRepo);

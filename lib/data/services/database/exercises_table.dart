@@ -8,6 +8,7 @@
 
 import 'package:drift/drift.dart';
 import 'package:sheetopia/data/services/database/exercise_categories_table.dart';
+import 'package:sheetopia/data/services/database/scores_table.dart';
 
 @TableIndex(name: "exercises_category_index", columns: {#category})
 class ExercisesTable extends Table {
@@ -17,9 +18,8 @@ class ExercisesTable extends Table {
   late final category = text().nullable().references(
     ExerciseCategoriesTable,
     #id,
-    onUpdate: KeyAction.cascade,
-    // the exercise must update updatedAt when its category is removed
-    onDelete: KeyAction.restrict,
+    onDelete: KeyAction.setNull,
+    initiallyDeferred: true,
   )();
 
   late final description = text().nullable()();
@@ -31,14 +31,6 @@ class ExercisesTable extends Table {
 
   late final progressResetAt = dateTime().nullable()();
 
-  late final updatedAt = dateTime().clientDefault(
-    () => DateTime.now().toUtc(),
-  )();
-
-  // non-null means the row was restored by an import and the server has not accepted the restore
-  late final writtenAt = dateTime().nullable()();
-  late final uploaded = boolean().withDefault(const Constant(false))();
-
   @override
   String? get tableName => "exercises";
 
@@ -46,22 +38,30 @@ class ExercisesTable extends Table {
   Set<Column<Object>>? get primaryKey => {id};
 }
 
+@TableIndex(name: "exercise_scores_exercise_index", columns: {#exercise})
 @TableIndex(name: "exercise_scores_score_index", columns: {#score})
 class ExerciseScoresTable extends Table {
+  late final id = text()();
+
   late final exercise = text().references(
     ExercisesTable,
     #id,
-    onUpdate: KeyAction.cascade,
     onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
   )();
 
-  // deliberately not a foreign key to scores to handle missing scores
-  late final score = text()();
-  late final position = integer()();
+  late final score = text().references(
+    ScoresTable,
+    #id,
+    onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
+  )();
+
+  late final position = text()();
 
   @override
   String? get tableName => "exercise_scores";
 
   @override
-  Set<Column<Object>>? get primaryKey => {exercise, position};
+  Set<Column<Object>>? get primaryKey => {id};
 }

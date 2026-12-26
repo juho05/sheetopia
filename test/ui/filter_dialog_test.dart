@@ -21,6 +21,8 @@ import 'package:sheetopia/ui/common/difficulty.dart';
 import 'package:sheetopia/ui/home/filter_dialog.dart';
 import 'package:sheetopia/ui/home/library_viewmodel.dart';
 
+import '../test_files.dart';
+
 void main() {
   late Database db;
   late ScoresRepository repo;
@@ -32,6 +34,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     viewModel = LibraryViewModel(repo: repo);
   });

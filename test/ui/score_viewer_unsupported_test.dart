@@ -20,6 +20,7 @@ import 'package:sheetopia/data/repositories/keyvalue/key_value_repository.dart';
 import 'package:sheetopia/data/repositories/midi/midi_repository.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/settings/settings_repository.dart';
+import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
@@ -28,6 +29,8 @@ import 'package:sheetopia/ui/score/pdf_view.dart';
 import 'package:sheetopia/ui/score/score_page.dart';
 import 'package:sheetopia/ui/score/unsupported_file_view.dart';
 import 'package:wakelock_plus_platform_interface/wakelock_plus_platform_interface.dart';
+
+import '../test_files.dart';
 
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
@@ -74,6 +77,7 @@ void main() {
 
   late Directory tempDir;
   late Database db;
+  late LocalFiles localFiles;
   late ScoresRepository scoresRepo;
   late SettingsRepository settings;
 
@@ -112,10 +116,12 @@ void main() {
     PathProviderPlatform.instance = _FakePathProvider(tempDir.path);
     db = Database(NativeDatabase.memory());
     await db.customStatement("PRAGMA foreign_keys = ON");
+    localFiles = testLocalFiles(db, tempDir);
     scoresRepo = ScoresRepository(
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: localFiles,
     );
     settings = SettingsRepository(
       keyValueRepository: KeyValueRepository(database: db),
@@ -133,13 +139,16 @@ void main() {
       (o) => o(
         id: id,
         title: "Title $id",
-        searchText: "title $id",
-        fileDownloaded: true,
-        fileType: fileType,
+        searchText: Value("title $id"),
+        file: testReference(id, fileType),
       ),
     );
-    await scoresRepo.createScoreDir(id);
-    await (await scoresRepo.scoreFile(id, fileType)).writeAsString("data");
+    await holdTestFile(db, testReference(id, fileType));
+    final file = localFiles.file(
+      LocalFiles.hashOf(testReference(id, fileType)),
+    );
+    await file.create(recursive: true);
+    await file.writeAsString("data");
   }
 
   // the view model resolves the score and its file off the fake clock

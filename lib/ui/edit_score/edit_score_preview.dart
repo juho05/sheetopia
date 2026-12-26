@@ -44,9 +44,7 @@ class _EditScorePreviewState extends State<EditScorePreview> {
   PdfDocumentRefFile _createPdfRef() => PdfDocumentRefFile(
     widget.score.file!.path,
     autoDispose: true,
-    key: PdfDocumentRefKey(
-      "${widget.score.file!.path}-${widget.score.fileUpdatedAt}-$_pdfRefGeneration",
-    ),
+    key: PdfDocumentRefKey("${widget.score.file!.path}-$_pdfRefGeneration"),
   );
 
   @override
@@ -125,12 +123,12 @@ class _EditScorePreviewState extends State<EditScorePreview> {
   @override
   void didUpdateWidget(covariant EditScorePreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.score.fileUpdatedAt != widget.score.fileUpdatedAt) {
+    if (oldWidget.score.fileReference != widget.score.fileReference) {
       _documentReleased = false;
     }
     if (widget.score.file != null &&
         widget.score.fileType == FileType.pdf &&
-        (oldWidget.score.fileUpdatedAt != widget.score.fileUpdatedAt ||
+        (oldWidget.score.fileReference != widget.score.fileReference ||
             oldWidget.score.file == null && widget.score.file != null)) {
       pdfRef = _createPdfRef();
     }

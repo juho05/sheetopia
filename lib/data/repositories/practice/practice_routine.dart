@@ -44,7 +44,6 @@ class PracticeRoutine {
   final String? description;
   final int exerciseCount;
   final Duration targetDuration;
-  final DateTime updatedAt;
   final List<PracticeRoutineEntry> entries;
 
   const PracticeRoutine({
@@ -53,7 +52,6 @@ class PracticeRoutine {
     required this.description,
     required this.exerciseCount,
     required this.targetDuration,
-    required this.updatedAt,
     this.entries = const [],
   });
 }

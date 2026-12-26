@@ -21,9 +21,9 @@ import 'package:sheetopia/ui/common/difficulty.dart';
 import 'package:sheetopia/ui/common/selection/selection_check_badge.dart';
 import 'package:sheetopia/ui/home/score_grid_cell.dart';
 
-void main() {
-  final timestamp = DateTime.utc(2026, 1, 1);
+import '../test_files.dart';
 
+void main() {
   Score score({
     required String title,
     int instruments = 0,
@@ -42,7 +42,6 @@ void main() {
       sourceLink: "https://example.com",
       notes: null,
       difficulty: difficulty,
-      annotations: null,
       genres: const [],
       instruments: List.generate(instruments, (i) => "Instrument $i"),
       tags: List.generate(
@@ -52,13 +51,10 @@ void main() {
           name: "Tag $i",
           color: Colors.blue,
           type: TagType.score,
-          updatedAt: timestamp,
         ),
       ),
       type: ScoreType.score,
-      metadataUpdatedAt: timestamp,
-      fileUpdatedAt: timestamp,
-      fileType: FileType.pdf,
+      fileReference: testReference("a"),
       file: null,
       processingVersion: null,
       backgroundColor: null,

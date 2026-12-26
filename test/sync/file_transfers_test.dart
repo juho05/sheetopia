@@ -166,6 +166,7 @@ void main() {
     final source = await File("${newPath()}.pdf").writeAsBytes(bytes);
     final reference = await d.files.import(
       source,
+      extension: ".pdf",
       write: (reference) => d.run(
         "INSERT INTO t_scores(id, file) VALUES (?, ?)",
         [id, reference],
@@ -266,7 +267,10 @@ void main() {
 
   test("a file nothing uses is not uploaded", () async {
     final a = await device("a");
-    await a.files.import(await File(newPath()).writeAsBytes([1]));
+    await a.files.import(
+      await File(newPath()).writeAsBytes([1]),
+      extension: ".pdf",
+    );
     await a.syncAll();
     expect(puts, isEmpty);
   });

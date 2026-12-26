@@ -418,9 +418,7 @@ class EditExerciseViewModel extends ChangeNotifier
 
   Future<void> _loadCreateScores() async {
     if (_exerciseId != null) return;
-    var scores = await _scoresRepo.getScoresWithUncreatedParent(
-      type: ScoreType.exercise,
-    );
+    var scores = await _scoresRepo.getScoresWithUncreatedParent();
     if (scores.isEmpty) {
       _hasNext = false;
       return;

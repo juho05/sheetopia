@@ -13,8 +13,8 @@ class GenresTable extends Table {
   late final score = text().references(
     ScoresTable,
     #id,
-    onUpdate: KeyAction.cascade,
     onDelete: KeyAction.cascade,
+    initiallyDeferred: true,
   )();
   late final genre = text()();
 

@@ -7,6 +7,8 @@ import 'package:drift/native.dart';
 import 'package:drift_dev/api/migrations_native.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart' show sqlite3;
+
 import 'generated/schema.dart';
 
 import 'generated/schema_v1.dart' as v1;
@@ -15,6 +17,9 @@ import 'generated/schema_v15.dart' as v15;
 import 'generated/schema_v16.dart' as v16;
 import 'generated/schema_v18.dart' as v18;
 import 'generated/schema_v19.dart' as v19;
+
+// TODO remove once the migration exists, see plans/syncv2/07-migration.md
+const _noMigration = "v23 cannot open older databases yet";
 
 /// Is killed right before or after the migration is committed.
 class _KilledDatabase extends Database {
@@ -60,7 +65,7 @@ void main() {
             final db = Database(schema.newConnection());
             await verifier.migrateAndValidate(db, toVersion);
             await db.close();
-          });
+          }, skip: toVersion == 23 ? _noMigration : null);
         }
       });
     }
@@ -182,38 +187,35 @@ void main() {
     },
   );
 
-  test(
-    "migration from v18 to v19 keeps scores and ignores metadata edits for recency",
-    () async {
-      const opened = "2026-01-01T00:00:00.000Z";
-      const edited = "2026-03-01T00:00:00.000Z";
+  test("migration from v18 to v19 keeps scores and ignores metadata edits for recency", () async {
+    const opened = "2026-01-01T00:00:00.000Z";
+    const edited = "2026-03-01T00:00:00.000Z";
 
-      await verifier.testWithDataIntegrity(
-        oldVersion: 18,
-        newVersion: 19,
-        createOld: v18.DatabaseAtV18.new,
-        createNew: v19.DatabaseAtV19.new,
-        openTestedDatabase: Database.new,
-        createItems: (batch, oldDb) {
-          batch.customStatement(
-            "INSERT INTO scores (id, title, search_text, last_opened, "
-            "metadata_updated_at, file_updated_at, file_downloaded, file_type, "
-            "inserted_at, difficulty) VALUES ('score', 'Etude', ' etude ', "
-            "'$opened', '$edited', '$opened', 1, 'pdf', '$opened', 3)",
-          );
-        },
-        validateItems: (newDb) async {
-          final score = await newDb.select(newDb.scores).getSingle();
-          expect(score.title, "Etude");
-          expect(score.difficulty, 3);
-          expect(score.metadataUpdatedAt, edited);
-          expect(score.recentTime, opened);
-          expect(score.processingVersion, isNull);
-          expect(score.backgroundColor, isNull);
-        },
-      );
-    },
-  );
+    await verifier.testWithDataIntegrity(
+      oldVersion: 18,
+      newVersion: 19,
+      createOld: v18.DatabaseAtV18.new,
+      createNew: v19.DatabaseAtV19.new,
+      openTestedDatabase: Database.new,
+      createItems: (batch, oldDb) {
+        batch.customStatement(
+          "INSERT INTO scores (id, title, search_text, last_opened, "
+          "metadata_updated_at, file_updated_at, file_downloaded, file_type, "
+          "inserted_at, difficulty) VALUES ('score', 'Etude', ' etude ', "
+          "'$opened', '$edited', '$opened', 1, 'pdf', '$opened', 3)",
+        );
+      },
+      validateItems: (newDb) async {
+        final score = await newDb.select(newDb.scores).getSingle();
+        expect(score.title, "Etude");
+        expect(score.difficulty, 3);
+        expect(score.metadataUpdatedAt, edited);
+        expect(score.recentTime, opened);
+        expect(score.processingVersion, isNull);
+        expect(score.backgroundColor, isNull);
+      },
+    );
+  });
 
   for (final fromVersion in [null, 22]) {
     test(
@@ -240,6 +242,7 @@ void main() {
           throwsA(anything),
         );
       },
+      skip: fromVersion == null ? null : _noMigration,
     );
   }
 
@@ -271,9 +274,35 @@ void main() {
           expect(await db.select(db.syncStateTable).get(), hasLength(1));
           await db.validateDatabaseSchema();
         },
+        skip: fromVersion == null ? null : _noMigration,
       );
     }
   }
+
+  test("an existing library is refused and stays as it was", () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File("${dir.path}/db.sqlite");
+    final schema = await verifier.schemaAt(22);
+    schema.rawDatabase.execute(
+      "INSERT INTO tags (id, name, color, updated_at) "
+      "VALUES ('tag', 'Etude', 1, '2026-01-01T00:00:00.000Z')",
+    );
+    schema.rawDatabase.execute("VACUUM INTO ?", [file.path]);
+
+    final db = Database(NativeDatabase(file));
+    await expectLater(db.open(), throwsUnsupportedError);
+    await db.close();
+
+    final raw = sqlite3.open(file.path);
+    addTearDown(raw.close);
+    expect(raw.userVersion, 22);
+    expect(raw.select("SELECT name FROM tags").single["name"], "Etude");
+    expect(
+      raw.select("SELECT * FROM sqlite_master WHERE name = '_sync_rows'"),
+      isEmpty,
+    );
+  });
 
   test('opening a database from a newer app version fails', () async {
     final dir = await Directory.systemTemp.createTemp();

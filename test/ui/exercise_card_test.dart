@@ -30,6 +30,8 @@ import 'package:sheetopia/ui/practice/exercise_card.dart';
 import 'package:sheetopia/ui/practice/exercise_play_page.dart';
 import 'package:sheetopia/ui/practice/practice_stopwatch.dart';
 
+import '../test_files.dart';
+
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
   final String root;
@@ -103,12 +105,11 @@ void main() {
         category: const ExerciseCategory(id: "c1", name: "Warmup"),
         instrument: "Guitar",
         tags: [
-          Tag(
+          const Tag(
             id: "t1",
             name: "Legato",
-            color: const Color(0xFF00FF00),
+            color: Color(0xFF00FF00),
             type: TagType.exercise,
-            updatedAt: DateTime.utc(2026),
           ),
         ],
       ),
@@ -143,6 +144,7 @@ void main() {
         db: db,
         thumbnailService: ThumbnailService(),
         pdfValidationService: const PdfValidationService(),
+        localFiles: testLocalFiles(db),
       );
       repo = PracticeRepository(db: db, scoresRepo: scoresRepo);
     });
@@ -248,9 +250,8 @@ void main() {
         (o) => o(
           id: "a",
           title: "Title a",
-          searchText: "title a",
-          fileDownloaded: false,
-          fileType: FileType.pdf,
+          searchText: const Value("title a"),
+          file: testReference("a"),
           type: const Value(ScoreType.exercise),
         ),
       );

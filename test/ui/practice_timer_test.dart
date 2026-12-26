@@ -24,6 +24,8 @@ import 'package:sheetopia/data/services/thumbnail_service.dart';
 import 'package:sheetopia/ui/practice/practice_timer.dart';
 import 'package:sheetopia/utils/app_shutdown.dart';
 
+import '../test_files.dart';
+
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
   final String root;
@@ -105,6 +107,7 @@ void main() {
       db: db,
       thumbnailService: ThumbnailService(),
       pdfValidationService: const PdfValidationService(),
+      localFiles: testLocalFiles(db),
     );
     repo = PracticeRepository(
       db: db,
@@ -179,7 +182,7 @@ void main() {
 
     final record = (await allRecords()).single;
     expect(record.runningSince, isNull, reason: "the stopwatch is not running");
-    expect(record.uploaded, isFalse);
+    expect(await editedRows(db), contains("practice_records ${record.id}"));
   });
 
   test("pausing right after starting leaves no record", () async {
@@ -318,7 +321,7 @@ void main() {
       now: earlier.runningSince!.add(const Duration(minutes: 3)),
       stop: true,
     );
-    final left = await leaveRunning(
+    await leaveRunning(
       exercise,
       counted: const Duration(minutes: 2),
       ago: const Duration(minutes: 20),
@@ -333,10 +336,6 @@ void main() {
     expect(timer.elapsed, const Duration(minutes: 3));
     final rows = await allRecords();
     expect(rows.single.id, earlier.id);
-    expect(
-      (await db.managers.deletedPracticeRecordsTable.get()).single.recordId,
-      left,
-    );
     timer.dispose();
   });
 
@@ -491,9 +490,7 @@ void main() {
       final timer = PracticeTimer(repo: repo);
       await timer.show(exerciseId: exercise);
       await timer.start();
-      await db.managers.practiceRecordsTable.update(
-        (o) => o(uploaded: const Value(true)),
-      );
+      await forgetEdits(db);
 
       appIsClosing = true;
       addTearDown(() => appIsClosing = false);
@@ -506,7 +503,7 @@ void main() {
         isNotNull,
         reason: "the next start picks the exercise up again",
       );
-      expect(record.uploaded, isFalse);
+      expect(await editedRows(db), {"practice_records ${record.id}"});
     },
   );
 

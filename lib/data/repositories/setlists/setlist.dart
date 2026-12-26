@@ -20,14 +20,12 @@ class SetlistEntry {
 class Setlist {
   final String id;
   final String name;
-  final DateTime updatedAt;
   final int entryCount;
   final List<SetlistEntry> entries;
 
   const Setlist({
     required this.id,
     required this.name,
-    required this.updatedAt,
     required this.entryCount,
     this.entries = const [],
   });

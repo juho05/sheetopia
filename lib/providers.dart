@@ -6,7 +6,10 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'dart:async';
+
 import 'package:flutter_system_integration/flutter_system_integration.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
 import 'package:sheetopia/data/repositories/keyvalue/key_value_repository.dart';
@@ -17,6 +20,8 @@ import 'package:sheetopia/data/repositories/scores/score_processing_repository.d
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/setlists/setlists_repository.dart';
 import 'package:sheetopia/data/repositories/settings/settings_repository.dart';
+import 'package:sheetopia/data/repositories/sync/local_sync.dart';
+import 'package:sheetopia/data/repositories/sync/shown_changes_listener.dart';
 import 'package:sheetopia/data/repositories/themeManager/theme_manager.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/pdf_validation_service.dart';
@@ -32,6 +37,10 @@ Future<List<SingleChildWidget>> createProviders({
 
   await logRepository.enablePersistence(database);
 
+  final localSync = LocalSync(database, await getApplicationSupportDirectory());
+  await localSync.start();
+  unawaited(localSync.deleteUnusedFiles());
+
   final KeyValueRepository keyValue = KeyValueRepository(database: database);
   final SettingsRepository settings = SettingsRepository(
     keyValueRepository: keyValue,
@@ -44,6 +53,7 @@ Future<List<SingleChildWidget>> createProviders({
 
   return [
     Provider.value(value: database),
+    Provider.value(value: localSync),
     Provider.value(value: logRepository),
     Provider.value(value: keyValue),
     Provider.value(value: settings),
@@ -79,6 +89,7 @@ Future<List<SingleChildWidget>> createProviders({
         db: context.read(),
         thumbnailService: context.read(),
         pdfValidationService: context.read(),
+        localFiles: localSync.files,
       ),
     ),
     Provider(
@@ -89,6 +100,17 @@ Future<List<SingleChildWidget>> createProviders({
     Provider(
       create: (context) =>
           PracticeRepository(db: context.read(), scoresRepo: context.read()),
+    ),
+    Provider(
+      create: (context) => ShownChangesListener(
+        db: context.read(),
+        storedRows: localSync.storedRows,
+        scoresRepo: context.read(),
+        setlistsRepo: context.read(),
+        practiceRepo: context.read(),
+      ),
+      dispose: (context, listener) => listener.dispose(),
+      lazy: false,
     ),
     Provider(
       create: (context) => ScoreProcessingRepository(
