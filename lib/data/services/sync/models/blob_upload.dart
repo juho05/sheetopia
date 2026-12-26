@@ -18,13 +18,31 @@ class BlobUpload {
   const new({required this.id, required this.parts, this.encoding = raw});
 
   static BlobUpload? tryParse(String upload) {
-    if (upload.split(".") case [final id, final parts, raw]) {
+    final parsed = tryParseAny(upload);
+    return parsed?.encoding == raw ? parsed : null;
+  }
+
+  /// In contrast to [tryParse], this also parses unknown encodings.
+  static BlobUpload? tryParseAny(String upload) {
+    if (upload.split(".") case [final id, final parts, final encoding]) {
       final count = int.tryParse(parts);
       if (id.isNotEmpty && count != null && count > 0) {
-        return BlobUpload(id: id, parts: count);
+        return BlobUpload(id: id, parts: count, encoding: encoding);
       }
     }
     return null;
+  }
+
+  static final _uuidV7 = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-7');
+
+  /// When the upload [id] was started. null if it is not a UUIDv7.
+  static DateTime? startOf(String id) {
+    if (!_uuidV7.hasMatch(id)) return null;
+    final millis = int.parse(
+      id.replaceAll("-", "").substring(0, 12),
+      radix: 16,
+    );
+    return DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true);
   }
 
   List<BlobPart> partsOf(String hash) => [

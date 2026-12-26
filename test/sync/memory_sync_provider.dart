@@ -41,6 +41,14 @@ class MemorySyncProvider extends FileSyncProvider {
   /// Runs before a part of an upload is read.
   Future<void> Function() onBlobGet = () async {};
 
+  /// Runs after the parts of uploads were listed and before the answer arrives.
+  Future<void> Function() onBlobsListed = () async {};
+
+  /// No request works.
+  bool offline = false;
+
+  bool closed = false;
+
   /// The backend is full once [files] have this many bytes.
   int? quota;
 
@@ -141,6 +149,7 @@ class MemorySyncProvider extends FileSyncProvider {
   @override
   Future<Map<String, String>> list(String dir) async {
     _requests.add("list $dir");
+    _checkOnline();
     final etags = {
       for (final MapEntry(key: path, value: file) in files.entries)
         path: file.etag,
@@ -152,6 +161,7 @@ class MemorySyncProvider extends FileSyncProvider {
   @override
   Future<RemoteFile?> get(String path, {bool skipCache = false}) async {
     _requests.add("get $path");
+    _checkOnline();
     return files[path];
   }
 
@@ -162,6 +172,7 @@ class MemorySyncProvider extends FileSyncProvider {
     bool onlyIfAbsent = false,
   }) async {
     _requests.add("put $path");
+    _checkOnline();
     if (failNextPut) {
       failNextPut = false;
       throw const TemporaryException();
@@ -185,6 +196,7 @@ class MemorySyncProvider extends FileSyncProvider {
   @override
   Future<void> delete(String path) async {
     _requests.add("delete $path");
+    _checkOnline();
     files.remove(path);
   }
 
@@ -201,5 +213,16 @@ class MemorySyncProvider extends FileSyncProvider {
   }
 
   @override
-  Future<void> close() async {}
+  Future<Set<BlobPart>> listBlobParts() async {
+    final parts = await super.listBlobParts();
+    await onBlobsListed();
+    return parts;
+  }
+
+  void _checkOnline() {
+    if (offline) throw const TemporaryException("offline");
+  }
+
+  @override
+  Future<void> close() async => closed = true;
 }

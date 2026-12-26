@@ -27,7 +27,7 @@ import 'package:uuid/data.dart';
 typedef _Download = ({String hash, int size, String listed, BlobUpload upload});
 
 class FileTransfers {
-  static const _partBytes = 10 * 1000 * 1000; // 10 MB
+  static const defaultPartBytes = 10 * 1000 * 1000; // 10 MB
 
   static const _continueUploadFor = Duration(days: 7);
 
@@ -60,6 +60,7 @@ class FileTransfers {
 
   Future<bool>? _running;
   bool _runAgain = false;
+  bool _closed = false;
 
   new({
     required this._provider,
@@ -68,7 +69,7 @@ class FileTransfers {
     required this._localFiles,
     required this._lock,
     this._now = DateTime.now,
-    this._maxPartBytes = _partBytes,
+    this._maxPartBytes = defaultPartBytes,
     this._freeBytes,
   });
 
@@ -84,7 +85,19 @@ class FileTransfers {
         .whenComplete(() => _running = null);
   }
 
+  /// Stops between two parts. The provider has to be closed as well to end the
+  /// requests that are running.
+  Future<void> close() async {
+    _closed = true;
+    try {
+      await _running;
+    } catch (_) {
+      // goes to the caller of run
+    }
+  }
+
   Future<void> _transferAll() async {
+    if (_closed) return;
     await _storedRows.capture();
     final state = await _db.managers.syncStateTable.getSingle();
     if (state.device == null) return;
@@ -96,6 +109,7 @@ class FileTransfers {
 
     SyncException? problem;
     for (var i = 0; i < max(uploads.length, downloads.length); i++) {
+      if (_closed) return;
       try {
         if (i < uploads.length) await _upload(uploads[i]);
       } on StorageFullException catch (e) {
@@ -182,7 +196,10 @@ class FileTransfers {
 
     var id = blob.upload;
     var done = blob.partsDone;
-    if (id == null || !_isWithin(_startOf(id), _continueUploadFor)) {
+    final startedAt = id == null ? null : BlobUpload.startOf(id);
+    if (id == null ||
+        startedAt == null ||
+        !_isWithin(startedAt.millisecondsSinceEpoch, _continueUploadFor)) {
       id = Database.uuid.v7(
         config: V7Options(_now().millisecondsSinceEpoch, null),
       );
@@ -199,7 +216,7 @@ class FileTransfers {
     final parts = upload.partsOf(hash);
 
     while (done < parts.length) {
-      if (!await _isUploadDue(hash, id)) break;
+      if (_closed || !await _isUploadDue(hash, id)) break;
       final start = done * _maxPartBytes;
       final bytes = await _read(
         file,
@@ -355,10 +372,6 @@ class FileTransfers {
       ),
     );
   }
-
-  /// Unix millis. A UUIDv7 starts with its time.
-  static int _startOf(String uploadId) =>
-      int.parse(uploadId.replaceAll("-", "").substring(0, 12), radix: 16);
 
   static Future<Uint8List> _read(File file, int start, int end) async {
     final bytes = BytesBuilder(copy: false);

@@ -14,9 +14,9 @@ import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sheetopia/data/repositories/sync/file_transfers.dart';
 import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/repositories/sync/stored_rows.dart';
+import 'package:sheetopia/data/repositories/sync/sync_account.dart';
 import 'package:sheetopia/data/repositories/sync/sync_registry.dart';
 import 'package:sheetopia/data/repositories/sync/sync_repository.dart';
 import 'package:sheetopia/data/services/database/database.dart';
@@ -28,9 +28,10 @@ import 'package:sheetopia/data/services/sync/sync_lock.dart';
 
 import 'faulty_sync_provider.dart';
 import 'sync_test_database.dart';
+import 'sync_test_device.dart' show MemoryEncryptedStorage;
 
 // Random histories on several devices with a faulty backend, then checks that
-// nothing was lost. Not covered yet: housekeeping and signing in and out.
+// nothing was lost and nothing is left over. Not covered yet: backups.
 // A second engine on the same database shares the connection of the first.
 //
 //   flutter test test/sync/sync_fuzz_test.dart --dart-define=FUZZ_RUNS=500
@@ -41,14 +42,15 @@ const _runs = int.fromEnvironment("FUZZ_RUNS", defaultValue: 20);
 
 const _steps = 230;
 const _day = 24 * 60 * 60 * 1000;
-const _limits = SyncLimits(
-  maxFileBytes: 1500,
-  maxChangeFiles: 3,
-  keepChangeFiles: 2,
-);
+const _maxFileBytes = 1500;
 const _partBytes = 30;
 
-typedef _Engine = ({SyncRepository repository, FileTransfers transfers});
+SyncLimits _limits({required int retireDays}) => SyncLimits(
+  maxFileBytes: _maxFileBytes,
+  maxChangeFiles: 3,
+  keepChangeFiles: 2,
+  retireAfter: Duration(days: retireDays),
+);
 
 class _Kill implements Exception {
   const new();
@@ -127,6 +129,11 @@ class _World {
   final Directory directory;
   final Map<String, int> stats;
 
+  /// credentials -> backend
+  final Map<String, FaultySyncProvider> providers = {};
+
+  late SyncLimits limits = _limits(retireDays: pick([2, 20, 90]));
+
   int now = 1000 * _day;
   int _ids = 0;
 
@@ -140,13 +147,22 @@ class _World {
 
   File newFile() => File("${directory.path}/${newId()}.sqlite");
 
-  void count(String event) => stats[event] = (stats[event] ?? 0) + 1;
+  void count(String event, [int n = 1]) =>
+      stats[event] = (stats[event] ?? 0) + n;
+
+  int get requests => providers.values.fold(0, (n, p) => n + p.requests);
+
+  set onStep(Future<void> Function() step) {
+    for (final provider in providers.values) {
+      provider.onStep = step;
+    }
+  }
 }
 
 class _Device {
   final _World world;
-  final FaultySyncProvider provider;
   final String name;
+  final MemoryEncryptedStorage storage = MemoryEncryptedStorage();
   SyncRegistry registry;
 
   /// How far the clock is off, and how coarse it is. With a coarse one, times
@@ -160,14 +176,16 @@ class _Device {
   late Database db;
   late StoredRows rows;
   late LocalFiles files;
-  late _Engine engine;
+  late SyncAccount account;
+
+  /// Whether passes, transfers or housekeeping run and not a sign-in.
+  bool _syncing = false;
 
   /// The one with a transfer running and no pass next to it.
-  _Engine? _transferring;
+  SyncSession? _transferring;
 
   new(
     this.world,
-    this.provider,
     this.name, {
     required this.registry,
     required this.skew,
@@ -177,6 +195,9 @@ class _Device {
        _folder = Directory("${world.directory.path}/${world.newId()}");
 
   int now() => world.now ~/ coarse * coarse + skew;
+
+  /// null if signed out
+  FaultySyncProvider? get provider => world.providers[storage.credentials];
 
   Future<void> open([File? copy]) async {
     db = await openSyncTestDatabase(
@@ -200,9 +221,9 @@ class _Device {
   Future<void> restart() async {
     rows = _SteppingRows(db, registry, step);
     files = LocalFiles(db, _folder);
-    engine = _newEngine();
     await rows.start();
     await files.start();
+    account = await _newEngine();
   }
 
   Future<void> copyFilesFrom(_Device other) async {
@@ -219,36 +240,40 @@ class _Device {
     await restart();
   }
 
+  /// Without faults.
   Future<void> syncAll({bool launch = false}) async {
-    await engine.repository.sync(launch: launch);
-    await engine.transfers.run();
-    await engine.repository.sync();
+    final session = account.session!;
+    await session.repository.sync(launch: launch);
+    await session.transfers.run();
+    await session.housekeeping.run();
+    await session.repository.sync();
   }
 
   /// A new engine next to the ones that are already there.
-  _Engine _newEngine() {
-    final lock = SyncLock(_lockPath);
-    DateTime time() => DateTime.fromMillisecondsSinceEpoch(now(), isUtc: true);
-    return (
-      repository: SyncRepository(
-        provider: provider,
-        db: db,
-        registry: registry,
-        storedRows: rows,
-        lock: lock,
-        now: time,
-        limits: _limits,
-      ),
-      transfers: FileTransfers(
-        provider: provider,
-        db: db,
-        storedRows: rows,
-        localFiles: files,
-        lock: lock,
-        now: time,
-        maxPartBytes: _partBytes,
-      ),
+  Future<SyncAccount> _newEngine() async {
+    final account = SyncAccount(
+      db: db,
+      registry: registry,
+      storedRows: rows,
+      localFiles: files,
+      lock: SyncLock(_lockPath),
+      encryptedStorage: storage,
+      openProvider: (credentials) => world.providers[credentials]!,
+      now: () => DateTime.fromMillisecondsSinceEpoch(now(), isUtc: true),
+      limits: world.limits,
+      maxPartBytes: _partBytes,
     );
+    await _start(account);
+    return account;
+  }
+
+  /// An interrupted sign-in can fail again. The app then tries it later.
+  Future<void> _start(SyncAccount account) async {
+    try {
+      await account.start();
+    } on TemporaryException {
+      world.count("interrupted sign-ins that failed again");
+    }
   }
 
   Future<void> run(String sql, [List<Object?> args = const []]) =>
@@ -299,44 +324,90 @@ class _Device {
       _killer.armed = true;
       world.count("edits during a pass");
     }
-    if (world.chance(0.05)) {
+    if (_syncing && world.chance(0.05)) {
       _killer.armed = false;
-      final requests = provider.requests;
-      final second = _newEngine();
+      final requests = world.requests;
+      final second = (await _newEngine()).session!;
       expect(await second.repository.sync(launch: true), false, reason: name);
       expect(await second.transfers.run(), false, reason: name);
-      expect(provider.requests, requests, reason: name);
+      expect(await second.housekeeping.run(), false, reason: name);
+      expect(world.requests, requests, reason: name);
       await edit();
       _killer.armed = true;
       world.count("second engines during a pass");
     }
-    if (_transferring case final engine? when world.chance(0.3)) {
+    if (_transferring case final session? when world.chance(0.3)) {
       _transferring = null;
       try {
-        await engine.repository.sync();
+        await session.repository.sync();
         world.count("passes during a transfer");
+        if (world.chance(0.3)) await session.housekeeping.run();
       } on SyncException {
         // would not reach the transfer in the app either
       }
-      _transferring = engine;
+      _transferring = session;
     }
   }
 
   /// The app is open for a while.
   Future<void> session() async {
-    var killed = false;
+    if (account.session == null) await _start(account);
     // The engine from before can still be there and goes on later.
-    final engine = world.chance(0.2) ? _newEngine() : this.engine;
-    provider.onStep = step;
+    final engine = world.chance(0.2) ? await _newEngine() : account;
+    final session = engine.session;
+    if (session == null) return; // signed out
+
+    await _withFaults(() async {
+      _syncing = true;
+      final launch = world.chance(0.1);
+      expect(await session.repository.sync(launch: launch), true, reason: name);
+      _transferring = session;
+      expect(await session.transfers.run(), true, reason: name);
+      _transferring = null;
+      if (world.chance(0.5)) {
+        final before = await heldFiles();
+        final peers = await _peerCount();
+        expect(await session.housekeeping.run(), true, reason: name);
+        world.count("housekeeping");
+        world.count("devices retired", max(0, peers - await _peerCount()));
+        final dropped = before.difference(await heldFiles());
+        world.count("local files dropped", dropped.length);
+        expect(
+          dropped.intersection(await usedFiles()),
+          isEmpty,
+          reason: "$name: dropped a file in use",
+        );
+      }
+      expect(await session.repository.sync(), true, reason: name);
+      world.count("sessions without errors");
+    });
+  }
+
+  Future<int> _peerCount() async =>
+      (await db.select(db.syncPeersTable).get()).length;
+
+  Future<void> signInOrOut() async {
+    if (world.chance(0.2)) account = await _newEngine();
+    await _withFaults(() async {
+      if (world.chance(0.15)) {
+        await account.deleteLocalData();
+        world.count("local data deleted");
+      } else if (account.session != null && world.chance(0.6)) {
+        await account.signOut();
+        world.count("signed out");
+      } else {
+        await account.signIn(world.pick(world.providers.keys.toList()));
+        world.count("signed in");
+      }
+    });
+  }
+
+  Future<void> _withFaults(Future<void> Function() work) async {
+    var killed = false;
+    world.onStep = step;
     _killer.armed = true;
     try {
-      final launch = world.chance(0.1);
-      expect(await engine.repository.sync(launch: launch), true, reason: name);
-      _transferring = engine;
-      expect(await engine.transfers.run(), true, reason: name);
-      _transferring = null;
-      expect(await engine.repository.sync(), true, reason: name);
-      world.count("sessions without errors");
+      await work();
     } on _Kill {
       world.count("kills");
       killed = true;
@@ -346,10 +417,19 @@ class _Device {
       world.count("failed requests");
     } finally {
       _killer.armed = false;
+      _syncing = false;
       _transferring = null;
-      provider.onStep = () async {};
+      world.onStep = () async {};
     }
-    killed ? await restart() : await rows.capture();
+    if (killed) {
+      final device = (await state()).device;
+      if (world.chance(0.1) && await provider?.damageHead(device) == true) {
+        world.count("heads damaged");
+      }
+      await restart();
+    } else {
+      await rows.capture();
+    }
     await expectAppShowsStoredRows(db, registry, reason: name);
     await heldFiles();
   }
@@ -468,18 +548,19 @@ Future<void> _runHistory(
 ) async {
   final directory = await Directory("${parent.path}/$seed").create();
   final world = _World(seed, directory, stats);
-  final provider = FaultySyncProvider(
-    world.random,
-    () => world.now,
-    stats,
-    maxFileBytes: _limits.maxFileBytes,
-  );
+  for (final credentials in ["p1", "p2"]) {
+    world.providers[credentials] = FaultySyncProvider(
+      world.random,
+      () => world.now,
+      stats,
+      maxFileBytes: _maxFileBytes,
+    )..workspace = world.newId();
+  }
   final coarse = seed % 3 == 0 ? _day ~/ 2 : 1;
 
   _Device device(String name, {required SyncRegistry registry, int? skew}) =>
       _Device(
         world,
-        provider,
         name,
         registry: registry,
         skew: skew ?? world.pick([0, 0, 0, -300000, _day, -2 * _day]),
@@ -494,15 +575,8 @@ Future<void> _runHistory(
       registry: i == 0 && seed.isOdd ? oldTestRegistry : testRegistry,
     );
     await d.open();
-    await d.db
-        .update(d.db.syncStateTable)
-        .write(
-          SyncStateTableCompanion(
-            workspace: Value(provider.workspace),
-            device: Value(d.db.newId()),
-            joiningSince: Value(d.now()),
-          ),
-        );
+    d.storage.values[SyncAccount.credentialsKey] = "p1";
+    await d.restart();
     devices.add(d);
   }
   addTearDown(() async {
@@ -516,9 +590,11 @@ Future<void> _runHistory(
     world.now += world.chance(0.97)
         ? world.pick([1, 1, 5, 30, 1000, 60000, _day ~/ 2, _day])
         : 40 * _day;
-    provider.full = world.chance(provider.full ? 0.7 : 0.02);
-    if (world.chance(0.02) && provider.loseBlobPart()) {
-      world.count("parts lost by the backend");
+    for (final provider in world.providers.values) {
+      provider.full = world.chance(provider.full ? 0.7 : 0.02);
+      if (world.chance(0.02) && provider.loseBlobPart()) {
+        world.count("parts lost by the backend");
+      }
     }
     final d = world.pick(devices);
     final action = world.random.nextDouble();
@@ -528,8 +604,10 @@ Future<void> _runHistory(
       for (var j = 0; j < edits; j++) {
         await d.edit();
       }
-    } else if (action < 0.92) {
+    } else if (action < 0.89) {
       await d.session();
+    } else if (action < 0.92) {
+      await d.signInOrOut();
     } else if (action < 0.94) {
       snapshots.add((d, await d.snapshot()));
     } else if (action < 0.955) {
@@ -544,6 +622,7 @@ Future<void> _runHistory(
       // a copied installation, both stay in use
       if (devices.length >= 6) continue;
       final copy = device("C$i", registry: d.registry, skew: d.skew);
+      copy.storage.values.addAll(d.storage.values);
       await copy.copyFilesFrom(d);
       await copy.open(await d.snapshot());
       await copy.run("UPDATE t_scores SET opened = NULL");
@@ -555,9 +634,14 @@ Future<void> _runHistory(
     } else if (action < 0.985) {
       if (devices.length <= 2) continue;
       devices.remove(d);
+      final id = (await d.state()).device;
+      if (world.chance(0.3) && await d.provider?.damageHead(id) == true) {
+        world.count("heads damaged");
+      }
       await d.db.close();
       world.count("devices lost");
     } else if (action < 0.99) {
+      final provider = world.pick(world.providers.values.toList());
       provider.replaceWorkspace(world.newId());
       world.count("workspaces replaced");
     } else if (d.registry == oldTestRegistry) {
@@ -567,7 +651,16 @@ Future<void> _runHistory(
     }
   }
 
-  provider.faults = provider.full = false;
+  // calm down: no more faults, everyone in one workspace
+  for (final provider in world.providers.values) {
+    provider.faults = provider.full = false;
+  }
+  world.limits = _limits(retireDays: 90);
+  final provider = world.providers["p1"]!;
+  for (final d in devices) {
+    await d.restart();
+    if (d.provider != provider) await d.account.signIn("p1");
+  }
   await _settleAndCheck(world, provider, devices);
   final old = devices.where((d) => d.registry == oldTestRegistry).toList();
   if (old.isEmpty) return;
@@ -578,17 +671,20 @@ Future<void> _runHistory(
   await _settleAndCheck(world, provider, devices);
 }
 
-/// A while of regular use without faults. Afterwards every device has to have
-/// everything.
+/// A few months of regular use without faults. Afterwards every device has to
+/// have everything and nothing may be left over.
 Future<void> _settleAndCheck(
   _World world,
   FaultySyncProvider provider,
   List<_Device> devices,
 ) async {
-  for (var round = 0; round < 8; round++) {
-    if (round < 6) world.now += 5 * _day;
+  for (var round = 0; round < 18; round++) {
+    if (round < 16) {
+      // the monthly jobs are due as well after the long ones
+      world.now += (const {2, 9, 13}.contains(round) ? 45 : 5) * _day;
+    }
     for (final d in devices) {
-      await d.syncAll(launch: round < 6);
+      await d.syncAll(launch: round < 16);
     }
   }
 
@@ -632,17 +728,18 @@ Future<void> _settleAndCheck(
       }
       expect(held, contains(hash), reason: "$reason: not downloaded");
       expect(listed, contains(hash), reason: "$reason: not listed");
-      // Everybody holds it, so only the monthly check would notice.
-      if (provider.lostUploads.contains(listed[hash]!.id)) continue;
-      expect(
-        provider.files.keys,
-        containsAll([
-          for (final part in listed[hash]!.partsOf(hash))
-            FileSyncProvider.partPath(part),
-        ]),
-        reason: "$reason: listed but not there",
-      );
     }
+    expect(
+      used,
+      containsAll(listed.keys),
+      reason: "$reason: unused but listed",
+    );
+    expect(used, containsAll(held), reason: "$reason: unused but held");
+    expect(provider.blobPaths, {
+      for (final MapEntry(key: hash, value: upload) in listed.entries)
+        for (final part in upload.partsOf(hash))
+          FileSyncProvider.partPath(part),
+    }, reason: "$reason: backend and upload list differ");
 
     final requests = provider.requests;
     await d.syncAll();

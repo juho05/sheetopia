@@ -160,6 +160,40 @@ class LocalFiles {
         ),
       );
 
+  /// Deletes the file. The file on disk may remain if it cannot be deleted,
+  /// e.g. on Windows when it is currently open.
+  Future<void> delete(String hash) async {
+    if (!await _tryDelete(file(hash))) return;
+    await _db.managers.localBlobsTable
+        .filter((f) => f.hash.equals(hash))
+        .delete();
+  }
+
+  /// Deletes all files local_blobs does not list.
+  Future<void> deleteUnlisted() => _db.transaction(() async {
+    final listed = {
+      for (final blob in await _db.managers.localBlobsTable.get()) blob.hash,
+    };
+    await for (final entry in _directory.list()) {
+      final name = path.basename(entry.path);
+      if (entry is! File || !_hashPattern.hasMatch(name)) continue;
+      if (!listed.contains(name)) await _tryDelete(entry);
+    }
+  });
+
+  /// Returns false if the file is still there, e.g. because it is open on
+  /// Windows.
+  static Future<bool> _tryDelete(File file) async {
+    try {
+      await file.delete();
+    } on PathNotFoundException {
+      return true;
+    } on FileSystemException {
+      return false;
+    }
+    return true;
+  }
+
   Stream<LocalFileState> watchState(String reference) => _db
       .customSelect(
         "SELECT (SELECT held FROM local_blobs WHERE hash = ?1) AS held, "

@@ -11,6 +11,7 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 import 'package:sheetopia/data/repositories/sync/stored_rows.dart';
 import 'package:sheetopia/data/repositories/sync/sync_registry.dart';
+import 'package:sheetopia/data/repositories/sync/sync_workspace.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/sync/models/device_head.dart';
 import 'package:sheetopia/data/services/sync/models/head_result.dart';
@@ -33,10 +34,14 @@ class SyncLimits {
   /// Earlier change files that stay listed next to a new full copy.
   final int keepChangeFiles;
 
+  /// How long the head of a device has to be unchanged until others retire it.
+  final Duration retireAfter;
+
   const new({
     this.maxFileBytes = 8 * 1000 * 1000,
     this.maxChangeFiles = 200,
     this.keepChangeFiles = 100,
+    this.retireAfter = const Duration(days: 90),
   });
 }
 
@@ -44,15 +49,6 @@ class SyncRepository {
   static const _refreshHeadAfter = Duration(days: 7);
 
   static const _archiveAfter = Duration(days: 30);
-
-  static const _nothingPublishedState = SyncStateTableCompanion(
-    files: Value([]),
-    nextHead: Value(null),
-    fullAt: Value(null),
-    archive: Value([]),
-    headEtag: Value(null),
-    headAt: Value(null),
-  );
 
   final SyncProvider _provider;
   final Database _db;
@@ -62,8 +58,21 @@ class SyncRepository {
   final DateTime Function() _now;
   final SyncLimits _limits;
 
+  final Future<bool> Function()? _isSignedIn;
+
+  late final _workspace = SyncWorkspace(
+    db: _db,
+    registry: _registry,
+    storedRows: _storedRows,
+    now: _now,
+  );
+
   /// Loaded at the start of every pass.
   late String _deviceId;
+
+  /// Completes when everything that was started with [runAlone] is done.
+  Future<void> _queue = Future.value();
+  bool _closed = false;
 
   new({
     required this._provider,
@@ -73,20 +82,43 @@ class SyncRepository {
     required this._lock,
     this._now = DateTime.now,
     this._limits = const SyncLimits(),
+    this._isSignedIn,
   });
 
   Future<bool> sync({bool launch = false}) async {
     await _storedRows.capture();
-    return _lock.tryRun(() => _runPass(launch: launch));
+    return runAlone(() => pass(launch: launch));
   }
 
-  Future<void> _runPass({required bool launch}) async {
+  /// Runs [work] under the sync lock and after everything else that was started
+  /// with this. Only transfers go on next to it. Returns false without running
+  /// it if another engine has the lock or after [close].
+  Future<bool> runAlone(Future<void> Function() work) {
+    final result = _queue.then(
+      (_) async => !_closed && await _lock.tryRun(work),
+    );
+    _queue = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  /// Waits for what is running nothing runs afterwards.
+  /// File transfers are not handled here.
+  Future<void> close() {
+    _closed = true;
+    return _queue;
+  }
+
+  /// Only inside of [runAlone]. Returns whether the pass was complete, i.e.
+  /// everything every device has published is merged.
+  /// With [ignoreFull] it does not throw if publishing fails because the backend is full.
+  Future<bool> pass({bool launch = false, bool ignoreFull = false}) async {
+    await _storedRows.capture();
     final device = (await _db.managers.syncStateTable.getSingle()).device;
-    if (device == null) return;
+    if (device == null) return false;
     _deviceId = device;
 
     final heads = await _provider.listHeads();
-    if (!launch && !(await _hasChanges(heads))) return;
+    if (!launch && !(await _hasChanges(heads))) return true;
 
     await _checkOwnHead();
     if (launch) await _checkOwnFiles();
@@ -98,7 +130,90 @@ class SyncRepository {
       );
     }
 
-    await _publish();
+    try {
+      await _publish();
+    } on StorageFullException {
+      if (!ignoreFull) rethrow;
+    }
+    return complete;
+  }
+
+  /// Only run inside of [runAlone] and after a [pass]. A device that is
+  /// still alive notices that its head is gone and publishes everything again.
+  Future<void> retireSilentDevices() async {
+    if ((await _silentPeers()).isEmpty) return;
+    await _checkOwnHead();
+
+    final merged = <SyncPeersTableData>[];
+    for (final peer in await _silentPeers()) {
+      try {
+        final result = await _provider.readHead(peer.device);
+        if (result is HeadMissing) {
+          await _deletePeer(peer.device);
+        } else if (_etagOf(result) == peer.etag) {
+          if (!peer.done) await _mergeWhatIsLeft(peer, result);
+          merged.add(peer);
+        }
+      } on UpdateRequiredException {
+        // left to a device with a newer app version
+      }
+    }
+    if (merged.isEmpty) return;
+
+    // Merging does not publish and trigger updates on other devides.
+    // Create a full copy that includes the merged state, so that other devices
+    // notice the merged changes after the devices dir is deleted.
+    await _publish(startOver: true);
+
+    for (final peer in merged) {
+      final result = await _provider.readHead(peer.device, skipCache: true);
+      if (_etagOf(result) != peer.etag) continue;
+      final files = await _provider.listFiles(peer.device);
+      await _provider.deleteFiles(peer.device, files);
+      await _provider.deleteHead(peer.device);
+      await _deletePeer(peer.device);
+    }
+  }
+
+  Future<List<SyncPeersTableData>> _silentPeers() {
+    final before = _now().subtract(_limits.retireAfter);
+    return (_db.select(_db.syncPeersTable)
+          ..where(
+            (t) => t.seenAt.isSmallerThanValue(before.millisecondsSinceEpoch),
+          )
+          ..orderBy([(t) => OrderingTerm.asc(t.device)]))
+        .get();
+  }
+
+  Future<void> _deletePeer(String device) => _db.managers.syncPeersTable
+      .filter((f) => f.device.equals(device))
+      .delete();
+
+  static String? _etagOf(HeadResult result) => switch (result) {
+    HeadMissing() => null,
+    HeadDamaged(:final etag) || HeadRead(:final etag) => etag,
+  };
+
+  Future<void> _mergeWhatIsLeft(
+    SyncPeersTableData peer,
+    HeadResult result,
+  ) async {
+    final names = switch (result) {
+      HeadRead(:final head) when head.files.any((f) => f.full) => [
+        for (final file in _unreadFiles(head.files, peer.lastFile)) file.name,
+      ],
+      _ => (await _provider.listFiles(peer.device)).toList(),
+    };
+    final contents = _provider.readFiles(peer.device, names);
+    await for (final (name: _, :content) in contents) {
+      if (content != null) await _storedRows.merge(content.rows);
+    }
+    // Not lastFile because the device could still be alive and publish the lost files
+    // again.
+    await _updatePeer(
+      peer.device,
+      const SyncPeersTableCompanion(done: Value(true)),
+    );
   }
 
   Future<bool> _hasChanges(Map<String, String> heads) async {
@@ -274,50 +389,21 @@ class SyncRepository {
 
     final state = await _db.managers.syncStateTable.getSingle();
     if (workspace == state.workspace) {
-      await _updateState(_nothingPublishedState);
+      await _updateState(SyncWorkspace.nothingPublished);
     } else {
-      await _switchWorkspace(workspace);
+      if (!(await _isSignedIn?.call() ?? true)) {
+        throw const NotSignedInException("signed in elsewhere");
+      }
+      await _workspace.enter(workspace);
+      _deviceId = (await _db.managers.syncStateTable.getSingle()).device!;
     }
   }
 
   Future<void> _takeNewDeviceId() async {
     final device = _db.newId();
-    await _updateState(_nothingPublishedState.copyWith(device: Value(device)));
-    _deviceId = device;
-  }
-
-  Future<void> _switchWorkspace(String workspace) async {
-    final device = _db.newId();
-    await _db.transaction(() async {
-      await _storedRows.capture();
-
-      const uploadList = "blob_registry";
-      await _db.managers.blobRegistryTable.delete();
-      await _db.managers.syncRowsTable
-          .filter((f) => f.tbl.equals(uploadList))
-          .delete();
-      await _db.managers.syncDirtyTable
-          .filter((f) => f.tbl.equals(uploadList))
-          .delete();
-
-      await _db.managers.syncPeersTable.delete();
-      await _db
-          .update(_db.localBlobsTable)
-          .write(
-            const LocalBlobsTableCompanion(
-              upload: Value(null),
-              partsDone: Value(0),
-              failedSince: Value(null),
-            ),
-          );
-      await _updateState(
-        _nothingPublishedState.copyWith(
-          workspace: Value(workspace),
-          device: Value(device),
-          joiningSince: Value(_now().millisecondsSinceEpoch),
-        ),
-      );
-    });
+    await _updateState(
+      SyncWorkspace.nothingPublished.copyWith(device: Value(device)),
+    );
     _deviceId = device;
   }
 
@@ -340,7 +426,7 @@ class SyncRepository {
 
     final existing = await _provider.listFiles(_deviceId);
     if (!state.files.every((f) => existing.contains(f.name))) {
-      await _updateState(_nothingPublishedState);
+      await _updateState(SyncWorkspace.nothingPublished);
       return;
     }
 
@@ -357,8 +443,9 @@ class SyncRepository {
     if (leftOver.isNotEmpty) await _provider.deleteFiles(_deviceId, leftOver);
   }
 
-  Future<void> _publish() async {
-    final plan = await _planPublish();
+  /// With [startOver] the new head lists a full copy and nothing else.
+  Future<void> _publish({bool startOver = false}) async {
+    final plan = await _planPublish(startOver);
     if (plan == null) return;
 
     final head = DeviceHead(
@@ -387,56 +474,55 @@ class SyncRepository {
     for (final copy in archive) ...copy.files,
   };
 
-  Future<({NextHead head, List<SyncFilePublish> files})?> _planPublish() =>
-      _db.transaction(() async {
-        await _storedRows.capture();
+  Future<({NextHead head, List<SyncFilePublish> files})?> _planPublish(
+    bool startOver,
+  ) => _db.transaction(() async {
+    await _storedRows.capture();
 
-        final state = await _db.managers.syncStateTable.getSingle();
-        final hasPublished = state.files.isNotEmpty;
-        final hasUnpublished = state.seq > state.published;
-        if (hasPublished && !hasUnpublished && !_isHeadOld(state)) return null;
+    final state = await _db.managers.syncStateTable.getSingle();
+    final published = startOver ? const <SyncFile>[] : state.files;
+    final hasPublished = published.isNotEmpty;
+    final hasUnpublished = state.seq > state.published;
+    if (hasPublished && !hasUnpublished && !_isHeadOld(state)) return null;
 
-        final changeFiles = hasPublished && hasUnpublished
-            ? await _collectFiles(after: state.published)
-            : const <SyncFilePublish>[];
+    final changeFiles = hasPublished && hasUnpublished
+        ? await _collectFiles(after: state.published)
+        : const <SyncFilePublish>[];
 
-        final newChanges = [
-          for (final file in changeFiles)
-            SyncFile(name: file.name, full: false),
-        ];
-        var listed = [...state.files, ...newChanges];
-        var fullCopy = const <SyncFilePublish>[];
-        var fullAt = state.fullAt;
-        var archive = state.archive;
+    final newChanges = [
+      for (final file in changeFiles) SyncFile(name: file.name, full: false),
+    ];
+    var listed = [...published, ...newChanges];
+    var fullCopy = const <SyncFilePublish>[];
+    var fullAt = state.fullAt;
+    var archive = state.archive;
 
-        final changeFilesSinceFull =
-            listed.length - 1 - listed.lastIndexWhere((f) => f.full);
-        if (!hasPublished || changeFilesSinceFull > _limits.maxChangeFiles) {
-          final now = _now();
-          archive = _archiveFullCopy(state, now);
-          fullAt = now.millisecondsSinceEpoch;
-          fullCopy = await _collectFiles();
+    final changeFilesSinceFull =
+        listed.length - 1 - listed.lastIndexWhere((f) => f.full);
+    if (!hasPublished || changeFilesSinceFull > _limits.maxChangeFiles) {
+      final now = _now();
+      archive = _archiveFullCopy(state, now);
+      fullAt = now.millisecondsSinceEpoch;
+      fullCopy = await _collectFiles();
 
-          final oldChanges = state.files.where((f) => !f.full).toList();
-          listed = [
-            ...oldChanges.skip(
-              max(0, oldChanges.length - _limits.keepChangeFiles),
-            ),
-            ...newChanges,
-            for (final file in fullCopy) SyncFile(name: file.name, full: true),
-          ];
-        }
+      final oldChanges = published.where((f) => !f.full).toList();
+      listed = [
+        ...oldChanges.skip(max(0, oldChanges.length - _limits.keepChangeFiles)),
+        ...newChanges,
+        for (final file in fullCopy) SyncFile(name: file.name, full: true),
+      ];
+    }
 
-        final head = NextHead(
-          files: listed,
-          archive: archive,
-          seq: state.seq,
-          fullAt: fullAt!,
-        );
-        await _updateState(SyncStateTableCompanion(nextHead: Value(head)));
+    final head = NextHead(
+      files: listed,
+      archive: archive,
+      seq: state.seq,
+      fullAt: fullAt!,
+    );
+    await _updateState(SyncStateTableCompanion(nextHead: Value(head)));
 
-        return (head: head, files: [...changeFiles, ...fullCopy]);
-      });
+    return (head: head, files: [...changeFiles, ...fullCopy]);
+  });
 
   List<SyncArchive> _archiveFullCopy(SyncStateTableData state, DateTime now) {
     if (state.fullAt == null) return state.archive;

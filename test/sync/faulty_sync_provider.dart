@@ -21,9 +21,6 @@ import 'memory_sync_provider.dart';
 
 /// A backend that lists late, serves old or half-written files for a while,
 /// runs full and loses requests, answers and uploads.
-///
-/// Heads are not damaged for good yet. Other devices can only get past one by
-/// taking over its device.
 class FaultySyncProvider extends MemorySyncProvider {
   /// How long a new file can be late.
   static const _late = 120 * 1000;
@@ -44,9 +41,6 @@ class FaultySyncProvider extends MemorySyncProvider {
 
   /// The merge of everything a head has ever listed.
   final Map<(String, String), StoredRow> published = {};
-
-  /// The IDs of the uploads that lost a part.
-  final Set<String> lostUploads = {};
 
   /// What a head was before it was last written.
   final Map<String, RemoteFile> _oldHeads = {};
@@ -84,9 +78,23 @@ class FaultySyncProvider extends MemorySyncProvider {
   bool loseBlobPart() {
     final paths = blobPaths.toList()..sort();
     if (paths.isEmpty) return false;
-    final path = paths[_random.nextInt(paths.length)];
-    files.remove(path);
-    lostUploads.add(path.split(".")[1]);
+    files.remove(paths[_random.nextInt(paths.length)]);
+    return true;
+  }
+
+  /// [device] stopped in the middle of writing its head. Everything in its
+  /// folder still counts.
+  Future<bool> damageHead(String? device) async {
+    if (device == null) return false;
+    final path = FileSyncProvider.headPath(device);
+    if (!files.containsKey(path)) return false;
+    truncate(path, 9);
+    _writtenAt[path] = _now();
+    await _addPublished(device, [
+      for (final path in files.keys)
+        if (path.startsWith(FileSyncProvider.deviceDir(device)))
+          path.split("/").last.split(".").first,
+    ]);
     return true;
   }
 
@@ -155,7 +163,10 @@ class FaultySyncProvider extends MemorySyncProvider {
     }
     final etag = await super.put(path, bytes, onlyIfAbsent: onlyIfAbsent);
     _writtenAt[path] = _now();
-    if (_isHead(path)) await _addPublished(bytes);
+    if (_isHead(path)) {
+      final head = decodeHead(bytes)!;
+      await _addPublished(head.device, head.files.map((f) => f.name));
+    }
 
     // it has arrived, but the answer is lost
     _maybeFail(_isHead(path) ? 0.03 : 0.01);
@@ -174,11 +185,9 @@ class FaultySyncProvider extends MemorySyncProvider {
     }
   }
 
-  Future<void> _addPublished(Uint8List headBytes) async {
-    final head = decodeHead(headBytes)!;
-    for (final file in head.files) {
-      final path = FileSyncProvider.filePath(head.device, file.name);
-      final stored = files[path];
+  Future<void> _addPublished(String device, Iterable<String> names) async {
+    for (final name in names) {
+      final stored = files[FileSyncProvider.filePath(device, name)];
       if (stored == null) continue;
       for (final row in (await decodeRows(stored.bytes))!.rows) {
         published.update(

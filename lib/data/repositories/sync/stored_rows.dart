@@ -461,6 +461,66 @@ class StoredRows {
     );
   }
 
+  /// Deletes the rows that whose last change was before [before]
+  /// that stay hidden because their parent was deleted. The
+  /// delete is dated right after the last change of the row so that adding it
+  /// again on any device wins.
+  Future<void> deleteHiddenRows({required DateTime before}) => _transaction((
+    changes,
+  ) async {
+    await _capture(changes);
+    final limit = before.millisecondsSinceEpoch;
+    final firstSeq = await _readSeq();
+    var seq = firstSeq;
+    for (final table in _registry.tables) {
+      final keys = await _db
+          .customSelect(
+            "SELECT pk FROM _sync_rows WHERE incomplete = 1 AND tbl = ?",
+            variables: [Variable.withString(table.name)],
+          )
+          .map((row) => row.read<String>("pk"))
+          .get();
+      for (final chunk in keys.slices(_chunkSize)) {
+        final rows = [
+          for (final row in await _readRows(table, chunk))
+            if (row.stored.newest <= limit) row,
+        ];
+        final parents = await _readStored({
+          for (final row in rows) ..._missingParents(table, row),
+        });
+        await _db.batch((batch) {
+          for (final row in rows) {
+            final orphaned = _missingParents(table, row).any((id) {
+              final parent = parents[id];
+              final deletedAt = parent?.dead;
+              return deletedAt != null && !parent!.exists && deletedAt <= limit;
+            });
+            if (!orphaned) continue;
+            _save(batch, table, row.key, row.stored.delete(0), ++seq, false);
+          }
+        });
+      }
+    }
+    if (seq != firstSeq) await _writeSeq(seq);
+  });
+
+  /// The parents without which [row] is hidden.
+  static Iterable<(String, String)> _missingParents(
+    SyncTableSchema table,
+    _Row row,
+  ) sync* {
+    final keyValues = _keyValues(table, row.key);
+    for (final column in row.missing) {
+      final reference = table.references[column]!;
+      if (reference.onDelete != OnDelete.cascade) continue;
+      final index = table.keys.indexOf(column);
+      final value = index == -1
+          ? row.stored.cells[column]!.value
+          : keyValues[index];
+      yield (reference.table, "$value");
+    }
+  }
+
   static List<Object?> _keyValues(SyncTableSchema table, String key) =>
       table.keys.length == 1 ? [key] : jsonDecode(key) as List;
 
