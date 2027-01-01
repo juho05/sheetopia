@@ -9,9 +9,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:provider/provider.dart';
 import 'package:sheetopia/data/repositories/scores/score.dart';
@@ -94,11 +94,11 @@ class _EditScorePreviewState extends State<EditScorePreview> {
         beforeReplace: Platform.isWindows ? _releaseDocument : null,
       );
     } on ScoreFileException catch (e, st) {
-      _reopenDocument();
       Toast.exception(e, st: st, errorMsg: e.userMessage);
     } catch (e, st) {
-      _reopenDocument();
       Toast.exception(e, st: st, errorMsg: "Failed to change score file!");
+    } finally {
+      _reopenDocument();
     }
   }
 
