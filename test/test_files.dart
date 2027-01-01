@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
+import 'package:sheetopia/data/repositories/practice/practice_repository.dart';
 import 'package:sheetopia/data/repositories/sync/local_files.dart';
 import 'package:sheetopia/data/services/database/database.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
@@ -49,4 +50,10 @@ Future<Set<String>> editedRows(Database db) async {
     for (final row in rows)
       "${row.read<String>("tbl")} ${row.read<String>("pk")}",
   };
+}
+
+extension ExerciseScoreIds on PracticeRepository {
+  Future<List<String>> getExerciseScoreIds(String exerciseId) async => [
+    for (final score in await getExerciseScores(exerciseId)) score.id,
+  ];
 }

@@ -67,7 +67,7 @@ void main() {
     Duration? targetDuration,
     String? defaultScoreId,
   }) async => PracticeRoutineEntry(
-    id: repo.newRoutineEntryId(),
+    id: repo.newEntryId(),
     exercise: (await repo.getExercisesById([exerciseId]))[exerciseId]!,
     targetDuration: targetDuration,
     defaultScoreId: defaultScoreId,
@@ -315,7 +315,7 @@ void main() {
     await insertScore("a");
     await insertScore("b");
     final exerciseId = await createExercise("Chromatic", instrument: "Guitar");
-    await repo.setExerciseScores(exerciseId, ["a", "b"]);
+    await repo.addExerciseScores(exerciseId, ["a", "b"]);
     final routineId = await repo.createRoutine(
       name: "Morning",
       description: "",
@@ -353,7 +353,7 @@ void main() {
     await insertScore("a");
     await insertScore("b");
     final exerciseId = await createExercise("Chromatic", instrument: "Guitar");
-    await repo.setExerciseScores(exerciseId, ["a", "b"]);
+    await repo.addExerciseScores(exerciseId, ["a", "b"]);
     final routineId = await repo.createRoutine(
       name: "Morning",
       description: "",
@@ -384,7 +384,7 @@ void main() {
     await insertScore("a");
     await insertScore("b");
     final exerciseId = await createExercise("Chromatic");
-    await repo.setExerciseScores(exerciseId, ["a", "b"]);
+    await repo.addExerciseScores(exerciseId, ["a", "b"]);
     final routineId = await repo.createRoutine(
       name: "Morning",
       description: "",
@@ -404,7 +404,7 @@ void main() {
     await insertScore("b");
     await insertScore("elsewhere");
     final exerciseId = await createExercise("Chromatic");
-    await repo.setExerciseScores(exerciseId, ["a", "b"]);
+    await repo.addExerciseScores(exerciseId, ["a", "b"]);
     final routineId = await repo.createRoutine(
       name: "Morning",
       description: "",
@@ -421,7 +421,7 @@ void main() {
   ) async {
     await insertScore("a");
     final exerciseId = await createExercise("Chromatic");
-    await repo.setExerciseScores(exerciseId, ["a"]);
+    await repo.addExerciseScores(exerciseId, ["a"]);
     final routineId = await repo.createRoutine(
       name: "Morning",
       description: "",

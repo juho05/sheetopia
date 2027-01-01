@@ -96,7 +96,7 @@ void main() {
     String exerciseId, {
     Duration? targetDuration,
   }) async => PracticeRoutineEntry(
-    id: repo.newRoutineEntryId(),
+    id: repo.newEntryId(),
     exercise: (await repo.getExercisesById([exerciseId]))[exerciseId]!,
     targetDuration: targetDuration,
   );

@@ -1,5 +1,5 @@
 /*
- * Copyright 2025-2026 Julian Hofmann (+ Sheetopia contributors).
+ * Copyright 2025-2027 Julian Hofmann (+ Sheetopia contributors).
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -12,6 +12,7 @@ import 'package:drift/drift.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:sheetopia/data/repositories/practice/exercise.dart';
 import 'package:sheetopia/data/repositories/practice/exercise_category.dart';
+import 'package:sheetopia/data/repositories/practice/exercise_score.dart';
 import 'package:sheetopia/data/repositories/practice/practice_progress.dart';
 import 'package:sheetopia/data/repositories/practice/practice_record.dart';
 import 'package:sheetopia/data/repositories/practice/practice_routine.dart';
@@ -21,6 +22,7 @@ import 'package:sheetopia/data/repositories/scores/score.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/scores/tag.dart';
 import 'package:sheetopia/data/services/database/database.dart';
+import 'package:sheetopia/data/services/database/ordered_lists.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
 import 'package:sheetopia/utils/compare_names.dart';
 import 'package:sheetopia/utils/fractional_index.dart';
@@ -370,17 +372,14 @@ class PracticeRepository {
     _updatedCategoryIds.add((changed: {categoryId}, needsUpload: true));
   }
 
-  Future<void> moveCategory(int from, int to) async {
-    final movedIds = <String>{};
-    await _db.transaction(() async {
-      final categories = await _orderedCategories();
-      if (from < 0 || from >= categories.length) return;
-      if (to < 0 || to >= categories.length) return;
-      categories.insert(to, categories.removeAt(from));
-      movedIds.addAll(await _writeCategoryPositions(categories));
-    });
-    if (movedIds.isEmpty) return;
-    _updatedCategoryIds.add((changed: movedIds, needsUpload: true));
+  Future<void> moveCategory(String categoryId, {required String? after}) async {
+    final written = await _db.moveListEntry(
+      _db.exerciseCategoriesTable,
+      id: categoryId,
+      after: after,
+    );
+    if (written.isEmpty) return;
+    _updatedCategoryIds.add((changed: written, needsUpload: true));
   }
 
   Future<List<ExerciseCategoriesTableData>> _orderedCategories() async {
@@ -390,21 +389,6 @@ class PracticeRepository {
         (t) => OrderingTerm.asc(t.id),
       ]);
     return await query.get();
-  }
-
-  Future<Set<String>> _writeCategoryPositions(
-    List<ExerciseCategoriesTableData> categories,
-  ) async {
-    final changed = <String>{};
-    final positions = keysAfter(null, categories.length);
-    for (final (i, category) in categories.indexed) {
-      if (category.position == positions[i]) continue;
-      await _db.managers.exerciseCategoriesTable
-          .filter((f) => f.id(category.id))
-          .update((o) => o(position: Value(positions[i])));
-      changed.add(category.id);
-    }
-    return changed;
   }
 
   Future<Exercise?> getExercise(String exerciseId) async {
@@ -520,9 +504,7 @@ class PracticeRepository {
           onConflict: DoNothing(),
         );
       }
-      if (scoreIds.isNotEmpty) {
-        await _writeExerciseScores(exerciseId, scoreIds);
-      }
+      await _insertExerciseScores(exerciseId, scoreIds.toList());
     });
     _scoresRepo.markParentCreated(scoreIds);
     _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
@@ -705,7 +687,7 @@ class PracticeRepository {
     _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
   }
 
-  Future<List<String>> getExerciseScoreIds(String exerciseId) async {
+  Future<List<ExerciseScore>> getExerciseScoreEntries(String exerciseId) async {
     final query =
         _db.select(_db.exerciseScoresTable).join([
             innerJoin(
@@ -718,98 +700,99 @@ class PracticeRepository {
             OrderingTerm.asc(_db.exerciseScoresTable.position),
             OrderingTerm.asc(_db.exerciseScoresTable.id),
           ]);
+    final rows = await query.get();
+    final scores = await _scoresRepo.hydrateScores([
+      for (final row in rows) row.readTable(_db.scoresTable),
+    ]);
     return [
-      for (final row in await query.get())
-        row.readTable(_db.exerciseScoresTable).score,
+      for (final (i, row) in rows.indexed)
+        ExerciseScore(
+          id: row.readTable(_db.exerciseScoresTable).id,
+          score: scores[i],
+        ),
     ];
   }
 
-  Future<List<Score>> getExerciseScores(String exerciseId) async {
-    final query =
-        _db.select(_db.exerciseScoresTable).join([
-            innerJoin(
-              _db.scoresTable,
-              _db.scoresTable.id.equalsExp(_db.exerciseScoresTable.score),
-            ),
-          ])
-          ..where(_db.exerciseScoresTable.exercise.equals(exerciseId))
-          ..orderBy([
-            OrderingTerm.asc(_db.exerciseScoresTable.position),
-            OrderingTerm.asc(_db.exerciseScoresTable.id),
-          ]);
-    return _scoresRepo.hydrateScores([
-      for (final row in await query.get()) row.readTable(_db.scoresTable),
-    ]);
-  }
+  Future<List<Score>> getExerciseScores(String exerciseId) async => [
+    for (final entry in await getExerciseScoreEntries(exerciseId)) entry.score,
+  ];
 
-  Future<void> setExerciseScores(
+  Future<List<String>> addExerciseScores(
     String exerciseId,
     List<String> scoreIds,
   ) async {
-    Iterable<String?> scoreIdsToDelete = {};
+    if (scoreIds.isEmpty) return const [];
+    final ids = await _insertExerciseScores(exerciseId, scoreIds);
+    _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
+    return ids;
+  }
+
+  Future<List<String>> _insertExerciseScores(
+    String exerciseId,
+    List<String> scoreIds,
+  ) async {
+    if (scoreIds.isEmpty) return const [];
+    final ids = [for (final _ in scoreIds) _db.newId()];
+    final entries = _db.exerciseScoresTable;
     await _db.transaction(() async {
-      final oldScores = await getExerciseScoreIds(exerciseId);
-
-      await _writeExerciseScores(exerciseId, scoreIds);
-
-      final linkedScoreIdsQuery = _db.selectOnly(_db.exerciseScoresTable)
-        ..addColumns([_db.exerciseScoresTable.score])
-        ..where(_db.exerciseScoresTable.exercise.equals(exerciseId));
-
-      scoreIdsToDelete =
-          (await (_db.selectOnly(_db.scoresTable)
-                    ..addColumns([_db.scoresTable.id])
-                    ..where(
-                      _db.scoresTable.id.isIn(oldScores) &
-                          _db.scoresTable.type.equalsValue(ScoreType.exercise) &
-                          _db.scoresTable.id.isNotInQuery(linkedScoreIdsQuery),
-                    ))
-                  .get())
-              .map((rs) => rs.read(_db.scoresTable.id));
+      final maxPosition = entries.position.max();
+      final query = _db.selectOnly(entries)
+        ..addColumns([maxPosition])
+        ..where(entries.exercise.equals(exerciseId));
+      final last = (await query.getSingle()).read(maxPosition);
+      final positions = keysAfter(last, scoreIds.length);
+      await _db.managers.exerciseScoresTable.bulkCreate(
+        (o) => scoreIds.indexed.map(
+          (e) => o(
+            id: ids[e.$1],
+            exercise: exerciseId,
+            score: e.$2,
+            position: positions[e.$1],
+          ),
+        ),
+      );
+      await (_db.update(_db.scoresTable)..where(
+            (t) => t.type.equalsValue(ScoreType.exercise) & t.id.isIn(scoreIds),
+          ))
+          .write(ScoresTableCompanion(ownerExercise: Value(exerciseId)));
     });
-    await _scoresRepo.deleteScores(scoreIdsToDelete.nonNulls.toSet());
+    return ids;
+  }
+
+  Future<void> moveExerciseScore(
+    String exerciseId,
+    String entryId, {
+    required String? after,
+  }) async {
+    final entries = _db.exerciseScoresTable;
+    await _db.moveListEntry(
+      entries,
+      id: entryId,
+      after: after,
+      list: entries.exercise.equals(exerciseId),
+    );
     _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
   }
 
-  Future<void> _writeExerciseScores(
-    String exerciseId,
-    Iterable<String> scoreIds,
-  ) async {
-    final query = _db.select(_db.exerciseScoresTable)
-      ..where((t) => t.exercise.equals(exerciseId))
-      ..orderBy([
-        (t) => OrderingTerm.asc(t.position),
-        (t) => OrderingTerm.asc(t.id),
-      ]);
-    final left = await query.get();
-    final positions = keysAfter(null, scoreIds.length);
-    for (final (i, scoreId) in scoreIds.indexed) {
-      final position = positions[i];
-      final index = left.indexWhere((entry) => entry.score == scoreId);
-      if (index == -1) {
-        await _db.managers.exerciseScoresTable.create(
-          (o) => o(
-            id: _db.newId(),
-            exercise: exerciseId,
-            score: scoreId,
-            position: position,
-          ),
+  /// Also deletes the score if it belongs to the exercise.
+  Future<void> removeExerciseScore(String exerciseId, String entryId) async {
+    final entries = _db.exerciseScoresTable;
+    final toDelete = await _db.transaction(() async {
+      final removed = await (_db.delete(
+        entries,
+      )..where((t) => t.id.equals(entryId))).goAndReturn();
+      final linked = _db.selectOnly(entries)..addColumns([entries.score]);
+      final owned = _db.select(_db.scoresTable)
+        ..where(
+          (t) =>
+              t.id.isIn(removed.map((entry) => entry.score)) &
+              t.type.equalsValue(ScoreType.exercise) &
+              t.id.isNotInQuery(linked),
         );
-        continue;
-      }
-      final entry = left.removeAt(index);
-      if (entry.position == position) continue;
-      await _db.managers.exerciseScoresTable
-          .filter((f) => f.id(entry.id))
-          .update((o) => o(position: Value(position)));
-    }
-    await _db.managers.exerciseScoresTable
-        .filter((f) => f.id.isIn(left.map((entry) => entry.id)))
-        .delete();
-
-    await _db.managers.scoresTable
-        .filter((f) => f.type.equals(ScoreType.exercise) & f.id.isIn(scoreIds))
-        .update((o) => o(ownerExercise: Value(exerciseId)));
+      return {for (final score in await owned.get()) score.id};
+    });
+    await _scoresRepo.deleteScores(toDelete);
+    _updatedExerciseIds.add((changed: {exerciseId}, needsUpload: true));
   }
 
   Future<void> deleteExercise(String exerciseId) =>
@@ -1131,7 +1114,8 @@ class PracticeRepository {
     };
   }
 
-  String newRoutineEntryId() => _db.newId();
+  /// For an entry of an exercise or routine that is not stored yet.
+  String newEntryId() => _db.newId();
 
   Future<String> createRoutine({
     required String name,
@@ -1149,7 +1133,19 @@ class PracticeRepository {
               : const Value(null),
         ),
       );
-      await _writeRoutineEntries(routineId, entries);
+      final positions = keysAfter(null, entries.length);
+      for (final (i, entry) in entries.indexed) {
+        await _db.managers.practiceRoutineEntriesTable.create(
+          (o) => o(
+            id: entry.id,
+            routine: routineId,
+            exercise: entry.exercise.id,
+            position: positions[i],
+            targetDuration: Value(entry.targetDuration),
+            defaultScore: Value(entry.defaultScoreId),
+          ),
+        );
+      }
     });
     _updatedRoutineIds.add((changed: {routineId}, needsUpload: true));
     return routineId;
@@ -1173,61 +1169,48 @@ class PracticeRepository {
     _updatedRoutineIds.add((changed: {routineId}, needsUpload: true));
   }
 
-  Future<void> setRoutineEntries(
+  Future<void> moveRoutineEntry(
     String routineId,
-    List<PracticeRoutineEntry> entries,
-  ) async {
-    await _db.transaction(() async {
-      await _writeRoutineEntries(routineId, entries);
-    });
+    String entryId, {
+    required String? after,
+  }) async {
+    final entries = _db.practiceRoutineEntriesTable;
+    await _db.moveListEntry(
+      entries,
+      id: entryId,
+      after: after,
+      list: entries.routine.equals(routineId),
+    );
     _updatedRoutineIds.add((changed: {routineId}, needsUpload: true));
   }
 
-  Future<void> _writeRoutineEntries(
+  Future<void> removeRoutineEntry(String routineId, String entryId) async {
+    await _db.managers.practiceRoutineEntriesTable
+        .filter((f) => f.id(entryId))
+        .delete();
+    _updatedRoutineIds.add((changed: {routineId}, needsUpload: true));
+  }
+
+  Future<void> setRoutineEntryDuration(
     String routineId,
-    List<PracticeRoutineEntry> entries,
+    String entryId,
+    Duration? duration,
   ) async {
-    final keptIds = entries.map((e) => e.id).toSet();
-    await (_db.delete(_db.practiceRoutineEntriesTable)..where(
-          (t) => keptIds.isEmpty
-              ? t.routine.equals(routineId)
-              : t.routine.equals(routineId) & t.id.isIn(keptIds).not(),
-        ))
-        .go();
+    await _db.managers.practiceRoutineEntriesTable
+        .filter((f) => f.id(entryId))
+        .update((o) => o(targetDuration: Value(duration)));
+    _updatedRoutineIds.add((changed: {routineId}, needsUpload: true));
+  }
 
-    final existingIds =
-        (await _db.managers.practiceRoutineEntriesTable
-                .filter((f) => f.routine.id(routineId))
-                .map((e) => e.id)
-                .get())
-            .toSet();
-
-    final positions = keysAfter(null, entries.length);
-    for (final (i, entry) in entries.indexed) {
-      if (existingIds.contains(entry.id)) {
-        await _db.managers.practiceRoutineEntriesTable
-            .filter((f) => f.id(entry.id))
-            .update(
-              (o) => o(
-                exercise: Value(entry.exercise.id),
-                position: Value(positions[i]),
-                targetDuration: Value(entry.targetDuration),
-                defaultScore: Value(entry.defaultScoreId),
-              ),
-            );
-        continue;
-      }
-      await _db.managers.practiceRoutineEntriesTable.create(
-        (o) => o(
-          id: entry.id,
-          routine: routineId,
-          exercise: entry.exercise.id,
-          position: positions[i],
-          targetDuration: Value(entry.targetDuration),
-          defaultScore: Value(entry.defaultScoreId),
-        ),
-      );
-    }
+  Future<void> setRoutineEntryDefaultScore(
+    String routineId,
+    String entryId,
+    String? scoreId,
+  ) async {
+    await _db.managers.practiceRoutineEntriesTable
+        .filter((f) => f.id(entryId))
+        .update((o) => o(defaultScore: Value(scoreId)));
+    _updatedRoutineIds.add((changed: {routineId}, needsUpload: true));
   }
 
   Future<String?> duplicateRoutine(String routineId, {String? name}) async {
@@ -1280,11 +1263,13 @@ class PracticeRepository {
     return copyIds;
   }
 
-  Future<void> addRoutineEntries(
+  /// Adds exercises to the end. Returns the IDs of the new entries.
+  Future<List<String>> addRoutineEntries(
     String routineId,
     Iterable<String> exerciseIds,
   ) async {
-    if (exerciseIds.isEmpty) return;
+    if (exerciseIds.isEmpty) return const [];
+    final ids = [for (final _ in exerciseIds) _db.newId()];
     await _db.transaction(() async {
       final maxPosition = _db.practiceRoutineEntriesTable.position.max();
       final query = _db.selectOnly(_db.practiceRoutineEntriesTable)
@@ -1295,7 +1280,7 @@ class PracticeRepository {
       await _db.managers.practiceRoutineEntriesTable.bulkCreate(
         (o) => exerciseIds.indexed.map(
           (e) => o(
-            id: _db.newId(),
+            id: ids[e.$1],
             routine: routineId,
             exercise: e.$2,
             position: positions[e.$1],
@@ -1304,6 +1289,7 @@ class PracticeRepository {
       );
     });
     _updatedRoutineIds.add((changed: {routineId}, needsUpload: true));
+    return ids;
   }
 
   Future<void> deleteRoutine(String routineId) => deleteRoutines({routineId});

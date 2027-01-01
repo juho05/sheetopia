@@ -65,7 +65,7 @@ void main() {
       entries: [
         for (final entry in targets.entries)
           PracticeRoutineEntry(
-            id: repo.newRoutineEntryId(),
+            id: repo.newEntryId(),
             exercise: exercises[entry.key]!,
             targetDuration: entry.value,
           ),

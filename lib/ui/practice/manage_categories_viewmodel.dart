@@ -71,10 +71,14 @@ class ManageCategoriesViewModel extends ChangeNotifier {
   Future<void> move(int from, int to) async {
     if (from == to) return;
     final categories = List.of(_categories);
-    categories.insert(to, categories.removeAt(from));
+    final entry = categories.removeAt(from);
+    categories.insert(to, entry);
     _categories = categories;
     notifyListeners();
-    await _repo.moveCategory(from, to);
+    await _repo.moveCategory(
+      entry.category.id,
+      after: to == 0 ? null : categories[to - 1].category.id,
+    );
   }
 
   bool _disposed = false;

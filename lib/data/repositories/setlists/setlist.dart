@@ -9,10 +9,15 @@
 import 'package:sheetopia/data/repositories/scores/score.dart';
 
 class SetlistEntry {
+  final String id;
   final String scoreId;
   final Score? score;
 
-  const SetlistEntry({required this.scoreId, required this.score});
+  const SetlistEntry({
+    required this.id,
+    required this.scoreId,
+    required this.score,
+  });
 
   bool get playable => score?.playable ?? false;
 }

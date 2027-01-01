@@ -120,7 +120,7 @@ void main() {
     Duration? targetDuration,
     String? defaultScoreId,
   }) async => PracticeRoutineEntry(
-    id: repo.newRoutineEntryId(),
+    id: repo.newEntryId(),
     exercise: (await repo.getExercisesById([exerciseId]))[exerciseId]!,
     targetDuration: targetDuration,
     defaultScoreId: defaultScoreId,
@@ -600,7 +600,8 @@ void main() {
 
     expect(await categoryNames(), ["Warmup", "Etudes", "Technique"]);
 
-    await repo.moveCategory(2, 0);
+    await forgetEdits(db);
+    await repo.moveCategory(technique.id, after: null);
 
     expect((await repo.getAllCategories()).map((c) => c.id), [
       technique.id,
@@ -608,9 +609,7 @@ void main() {
       etudes.id,
     ]);
 
-    await repo.moveCategory(0, 3);
-
-    expect(await categoryNames(), ["Technique", "Warmup", "Etudes"]);
+    expect(await editedRows(db), {"exercise_categories ${technique.id}"});
   });
 
   test("a renamed category is reported with the exercise", () async {
@@ -709,7 +708,7 @@ void main() {
     await insertScore("a");
     await insertScore("b");
     final id = await createExercise("Chromatic");
-    await repo.setExerciseScores(id, ["b", "a"]);
+    await repo.addExerciseScores(id, ["b", "a"]);
 
     final scores = await repo.getExerciseScores(id);
 
@@ -717,32 +716,39 @@ void main() {
     expect(scores.map((s) => s.title), ["Title b", "Title a"]);
     expect(scores.every((s) => s.file != null), isTrue);
 
-    await repo.setExerciseScores(id, ["a", "a"]);
-    expect((await repo.getExerciseScores(id)).map((s) => s.id), ["a", "a"]);
+    await repo.addExerciseScores(id, ["a"]);
+    expect(await repo.getExerciseScoreIds(id), ["b", "a", "a"]);
   });
 
-  test("set scores are stored in the given order", () async {
+  test("the scores of an exercise can be moved and removed", () async {
     await insertScore("a");
     await insertScore("b");
     await insertScore("c");
     final id = await createExercise("Chromatic");
 
-    await repo.setExerciseScores(id, ["a", "b", "c"]);
+    await repo.addExerciseScores(id, ["a", "b", "c"]);
     final before = await scoreEntries(id);
     expect(before.map((e) => e.score), ["a", "b", "c"]);
 
-    await repo.setExerciseScores(id, ["c", "a"]);
-    expect(await repo.getExerciseScoreIds(id), ["c", "a"]);
-    final after = await scoreEntries(id);
-    expect(after.map((e) => e.id), [before[2].id, before[0].id]);
+    await forgetEdits(db);
+    await repo.moveExerciseScore(id, before[2].id, after: null);
+    expect(await repo.getExerciseScoreIds(id), ["c", "a", "b"]);
+    expect(await editedRows(db), {"exercise_scores ${before[2].id}"});
+    await repo.moveExerciseScore(id, before[2].id, after: before[0].id);
+    expect(await repo.getExerciseScoreIds(id), ["a", "c", "b"]);
+
+    await forgetEdits(db);
+    await repo.removeExerciseScore(id, before[0].id);
+    expect(await repo.getExerciseScoreIds(id), ["c", "b"]);
+    expect(await editedRows(db), {"exercise_scores ${before[0].id}"});
   });
 
-  test("setting scores stores the edit", () async {
+  test("adding scores stores the edit", () async {
     await insertScore("a");
     final id = await createExercise("Chromatic");
     await forgetEdits(db);
 
-    await repo.setExerciseScores(id, ["a"]);
+    await repo.addExerciseScores(id, ["a"]);
 
     final entry = (await scoreEntries(id)).single;
     expect(await editedRows(db), {"exercise_scores ${entry.id}"});
@@ -751,7 +757,7 @@ void main() {
   test("the same score can be linked more than once", () async {
     await insertScore("a");
     final id = await createExercise("Chromatic");
-    await repo.setExerciseScores(id, ["a", "a"]);
+    await repo.addExerciseScores(id, ["a", "a"]);
 
     expect(await repo.getExerciseScoreIds(id), ["a", "a"]);
   });
@@ -760,9 +766,11 @@ void main() {
     await insertScore("linked");
     await insertScore("owned", type: ScoreType.exercise);
     final id = await createExercise("Chromatic");
-    await repo.setExerciseScores(id, ["linked", "owned"]);
+    await repo.addExerciseScores(id, ["linked", "owned"]);
 
-    await repo.setExerciseScores(id, ["linked"]);
+    for (final entry in await scoreEntries(id)) {
+      if (entry.score == "owned") await repo.removeExerciseScore(id, entry.id);
+    }
 
     expect(
       await db.managers.scoresTable.filter((f) => f.id("owned")).exists(),
@@ -777,9 +785,9 @@ void main() {
   test("unlinking a score of an unknown type keeps it", () async {
     await insertScore("future", type: ScoreType.byName("from-the-future"));
     final id = await createExercise("Chromatic");
-    await repo.setExerciseScores(id, ["future"]);
+    await repo.addExerciseScores(id, ["future"]);
 
-    await repo.setExerciseScores(id, []);
+    await repo.removeExerciseScore(id, (await scoreEntries(id)).single.id);
 
     expect(
       await db.managers.scoresTable.filter((f) => f.id("future")).exists(),
@@ -791,9 +799,10 @@ void main() {
     await insertScore("a");
     await insertScore("owned", type: ScoreType.exercise);
     final id = await createExercise("Chromatic");
-    await repo.setExerciseScores(id, ["a", "owned"]);
+    await repo.addExerciseScores(id, ["a", "owned"]);
 
-    await repo.setExerciseScores(id, ["owned", "a"]);
+    final entries = await scoreEntries(id);
+    await repo.moveExerciseScore(id, entries.last.id, after: null);
 
     expect(await repo.getExerciseScoreIds(id), ["owned", "a"]);
     expect(
@@ -806,7 +815,7 @@ void main() {
     await insertScore("linked");
     await insertScore("owned", type: ScoreType.exercise);
     final id = await createExercise("Chromatic");
-    await repo.setExerciseScores(id, ["linked", "owned"]);
+    await repo.addExerciseScores(id, ["linked", "owned"]);
 
     await repo.deleteExercise(id);
 
@@ -826,12 +835,12 @@ void main() {
     await insertScore("b");
     final id = await createExercise("Chromatic");
     final other = await createExercise("Scales");
-    await repo.setExerciseScores(id, ["a", "b"]);
-    await repo.setExerciseScores(other, ["b"]);
+    await repo.addExerciseScores(id, ["a", "b"]);
+    await repo.addExerciseScores(other, ["b"]);
     await forgetEdits(db);
 
     final updated = <Set<String>>[];
-    // the stream replays the event of the last setExerciseScores call
+    // the stream replays the event of the last addExerciseScores call
     final sub = repo.updatedExerciseIds.skip(1).listen(updated.add);
     await scoresRepo.deleteScore("b");
     await pumpEventQueue();
@@ -848,11 +857,11 @@ void main() {
     await insertScore("a");
     await insertScore("b");
     final id = await createExercise("Chromatic");
-    await repo.setExerciseScores(id, ["a"]);
+    await repo.addExerciseScores(id, ["a"]);
     await forgetEdits(db);
 
     final updated = <Set<String>>[];
-    // the stream replays the event of the last setExerciseScores call
+    // the stream replays the event of the last addExerciseScores call
     final sub = repo.updatedExerciseIds.skip(1).listen(updated.add);
     await scoresRepo.deleteScore("b");
     await pumpEventQueue();
@@ -1120,15 +1129,18 @@ void main() {
       entries: entries,
     );
 
-    await repo.setRoutineEntries(routineId, entries.reversed.toList());
+    await forgetEdits(db);
 
+    await repo.moveRoutineEntry(routineId, entries[1].id, after: null);
+
+    expect(await editedRows(db), hasLength(1));
     expect(await entryRows(routineId), [
       (entries[1].id, second),
       (entries[0].id, first),
     ]);
   });
 
-  test("setRoutineEntries adds and removes entries", () async {
+  test("entries can be added and removed", () async {
     final first = await createExercise("Chromatic");
     final second = await createExercise("Thirds");
     final kept = await entry(first);
@@ -1138,17 +1150,22 @@ void main() {
       description: "",
       entries: [kept, removed],
     );
-    final added = await entry(second, targetDuration: const Duration(hours: 1));
 
-    await repo.setRoutineEntries(routineId, [kept, added]);
+    await repo.removeRoutineEntry(routineId, removed.id);
+    final [added] = await repo.addRoutineEntries(routineId, [second]);
+    await repo.setRoutineEntryDuration(
+      routineId,
+      added,
+      const Duration(hours: 1),
+    );
 
-    expect(await entryRows(routineId), [(kept.id, first), (added.id, second)]);
+    expect(await entryRows(routineId), [(kept.id, first), (added, second)]);
     final routine = await repo.getRoutine(routineId);
     expect(routine!.entries.last.targetDuration, const Duration(hours: 1));
     expect(routine.targetDuration, const Duration(hours: 1));
   });
 
-  test("all entries can be removed", () async {
+  test("the last entry can be removed", () async {
     final exerciseId = await createExercise("Chromatic");
     final routineId = await repo.createRoutine(
       name: "Morning",
@@ -1156,7 +1173,8 @@ void main() {
       entries: [await entry(exerciseId)],
     );
 
-    await repo.setRoutineEntries(routineId, []);
+    final [(entryId, _)] = await entryRows(routineId);
+    await repo.removeRoutineEntry(routineId, entryId);
 
     expect(await entryRows(routineId), isEmpty);
     expect((await repo.getRoutine(routineId))!.entries, isEmpty);
@@ -1166,7 +1184,7 @@ void main() {
     final exerciseId = await createExercise("Chromatic");
     await insertScore("a");
     await insertScore("b");
-    await repo.setExerciseScores(exerciseId, ["a", "b"]);
+    await repo.addExerciseScores(exerciseId, ["a", "b"]);
     final routineId = await repo.createRoutine(
       name: "Morning",
       description: "",
@@ -1194,11 +1212,11 @@ void main() {
     expect(routine!.entries.single.defaultScoreId, "elsewhere");
   });
 
-  test("setRoutineEntries writes the default score", () async {
+  test("the default score of an entry can be changed", () async {
     final exerciseId = await createExercise("Chromatic");
     await insertScore("a");
     await insertScore("b");
-    await repo.setExerciseScores(exerciseId, ["a", "b"]);
+    await repo.addExerciseScores(exerciseId, ["a", "b"]);
     final routineId = await repo.createRoutine(
       name: "Morning",
       description: "",
@@ -1206,18 +1224,14 @@ void main() {
     );
     final existing = (await repo.getRoutine(routineId))!.entries.single;
 
-    await repo.setRoutineEntries(routineId, [
-      existing.withDefaultScore(
-        (await repo.getExerciseScores(exerciseId)).last,
-      ),
-    ]);
+    await repo.setRoutineEntryDefaultScore(routineId, existing.id, "b");
 
     expect(
       (await repo.getRoutine(routineId))!.entries.single.defaultScoreId,
       "b",
     );
 
-    await repo.setRoutineEntries(routineId, [existing.withDefaultScore(null)]);
+    await repo.setRoutineEntryDefaultScore(routineId, existing.id, null);
 
     expect(
       (await repo.getRoutine(routineId))!.entries.single.defaultScoreId,
@@ -1225,7 +1239,7 @@ void main() {
     );
   });
 
-  test("setRoutineEntries keeps the notes it does not know about", () async {
+  test("changing an entry keeps its other values", () async {
     final exerciseId = await createExercise("Chromatic");
     final routineId = await repo.createRoutine(
       name: "Morning",
@@ -1237,9 +1251,11 @@ void main() {
         .update((o) => o(extraNotes: const Value("Slowly")));
     final existing = (await repo.getRoutine(routineId))!.entries.single;
 
-    await repo.setRoutineEntries(routineId, [
-      existing.withTargetDuration(const Duration(minutes: 5)),
-    ]);
+    await repo.setRoutineEntryDuration(
+      routineId,
+      existing.id,
+      const Duration(minutes: 5),
+    );
 
     final row = await db.managers.practiceRoutineEntriesTable
         .filter((f) => f.routine.id(routineId))
@@ -1252,7 +1268,7 @@ void main() {
     final exerciseId = await createExercise("Chromatic");
     await insertScore("a");
     await insertScore("b");
-    await repo.setExerciseScores(exerciseId, ["a", "b"]);
+    await repo.addExerciseScores(exerciseId, ["a", "b"]);
     final routineId = await repo.createRoutine(
       name: "Morning",
       description: "",
@@ -1276,9 +1292,8 @@ void main() {
     );
     await forgetEdits(db);
 
-    await repo.setRoutineEntries(routineId, [await entry(exerciseId)]);
+    final [entryId] = await repo.addRoutineEntries(routineId, [exerciseId]);
 
-    final entryId = (await entryRows(routineId)).single.$1;
     expect(await editedRows(db), {"practice_routine_entries $entryId"});
   });
 
@@ -1308,7 +1323,7 @@ void main() {
       description: "",
     );
     await repo.updateRoutine(routineId, name: "Evening", description: "");
-    await repo.setRoutineEntries(routineId, []);
+    await repo.addRoutineEntries(routineId, [await createExercise("Scales")]);
     await repo.deleteRoutine(routineId);
     await Future.delayed(Duration.zero);
 
@@ -1515,8 +1530,8 @@ void main() {
     await insertScore("linked");
     final bends = await createExercise("Bends");
     final chromatic = await createExercise("Chromatic");
-    await repo.setExerciseScores(bends, ["owned"]);
-    await repo.setExerciseScores(chromatic, ["linked"]);
+    await repo.addExerciseScores(bends, ["owned"]);
+    await repo.addExerciseScores(chromatic, ["linked"]);
 
     await repo.deleteExercises({bends, chromatic});
 

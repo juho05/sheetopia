@@ -153,7 +153,7 @@ void main() {
     expect(after.last.score, "d");
   });
 
-  test("entries can be moved and removed by index", () async {
+  test("entries can be moved and removed", () async {
     final setlist = await repo.createSetlist(name: "Set");
     for (final id in ["a", "b", "c", "d"]) {
       await insertScore(id);
@@ -163,7 +163,9 @@ void main() {
     final before = await entriesOf(setlist.id);
     expect(before.map((e) => e.score), ["a", "c", "d", "a"]);
 
-    await repo.moveEntry(setlist.id, 2, 0);
+    await forgetEdits(db);
+    await repo.moveEntry(setlist.id, before[2].id, after: null);
+    expect(await editedRows(db), {"setlist_entries ${before[2].id}"});
     final moved = await entriesOf(setlist.id);
     expect(moved.map((e) => e.id), [
       before[2].id,
@@ -173,7 +175,7 @@ void main() {
     ]);
 
     // the other entry of the same score stays
-    await repo.removeEntry(setlist.id, 1);
+    await repo.removeEntry(setlist.id, moved[1].id);
     expect(await entriesOf(setlist.id), [moved[0], moved[2], moved[3]]);
   });
 

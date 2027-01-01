@@ -67,7 +67,7 @@ void main() {
       entries: [
         for (final exerciseId in exerciseIds)
           PracticeRoutineEntry(
-            id: repo.newRoutineEntryId(),
+            id: repo.newEntryId(),
             exercise: exercises[exerciseId]!,
             targetDuration: null,
           ),

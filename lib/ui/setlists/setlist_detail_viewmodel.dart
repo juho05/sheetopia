@@ -65,13 +65,18 @@ class SetlistDetailViewModel extends ChangeNotifier {
       _repo.addScores(setlistId, scoreIds);
 
   Future<void> moveEntry(int from, int to) async {
+    final id = entries[from].id;
     _applyLocally((entries) => entries.insert(to, entries.removeAt(from)));
-    await _repo.moveEntry(setlistId, from, to);
+    await _repo.moveEntry(
+      setlistId,
+      id,
+      after: to == 0 ? null : entries[to - 1].id,
+    );
   }
 
-  Future<void> removeEntry(int index) async {
-    _applyLocally((entries) => entries.removeAt(index));
-    await _repo.removeEntry(setlistId, index);
+  Future<void> removeEntry(String entryId) async {
+    _applyLocally((entries) => entries.removeWhere((e) => e.id == entryId));
+    await _repo.removeEntry(setlistId, entryId);
   }
 
   void _applyLocally(void Function(List<SetlistEntry> entries) mutate) {

@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
+import 'package:sheetopia/data/repositories/practice/exercise_score.dart';
 import 'package:sheetopia/data/repositories/scores/score.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/services/database/scores_table.dart';
@@ -121,7 +122,7 @@ class EditExerciseScores extends StatelessWidget {
 
 class _ScoreListItem extends StatefulWidget {
   final EditExerciseViewModel viewModel;
-  final ExerciseScoreEntry entry;
+  final ExerciseScore entry;
   final int index;
 
   const _ScoreListItem({

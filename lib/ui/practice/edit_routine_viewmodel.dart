@@ -9,6 +9,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:reactive_forms/reactive_forms.dart';
 import 'package:sheetopia/data/repositories/practice/practice_repository.dart';
@@ -85,23 +86,23 @@ class EditRoutineViewModel extends ChangeNotifier {
     _exercisesLoading = true;
     notifyListeners();
     try {
-      final exercises = await _repo.getExercisesById(exerciseIds);
-      for (final exerciseId in exerciseIds) {
-        final exercise = exercises[exerciseId];
-        if (exercise == null) continue;
-        _entries.add(
-          PracticeRoutineEntry(
-            id: _repo.newRoutineEntryId(),
-            exercise: exercise,
-          ),
-        );
-      }
+      final byId = await _repo.getExercisesById(exerciseIds);
+      final exercises = [for (final id in exerciseIds) ?byId[id]];
+      final ids = _routineId == null
+          ? [for (final _ in exercises) _repo.newEntryId()]
+          : await _repo.addRoutineEntries(
+              _routineId,
+              exercises.map((exercise) => exercise.id),
+            );
+      _entries.addAll([
+        for (final (i, exercise) in exercises.indexed)
+          PracticeRoutineEntry(id: ids[i], exercise: exercise),
+      ]);
       await _loadScores(exerciseIds);
     } finally {
       _exercisesLoading = false;
       notifyListeners();
     }
-    await _persistEntries();
   }
 
   Future<void> _loadScores(Iterable<String> exerciseIds) async {
@@ -113,9 +114,15 @@ class EditRoutineViewModel extends ChangeNotifier {
 
   Future<void> moveEntry(int from, int to) async {
     if (from == to) return;
-    _entries.insert(to, _entries.removeAt(from));
+    final entry = _entries.removeAt(from);
+    _entries.insert(to, entry);
     notifyListeners();
-    await _persistEntries();
+    if (_routineId == null) return;
+    await _repo.moveRoutineEntry(
+      _routineId,
+      entry.id,
+      after: to == 0 ? null : _entries[to - 1].id,
+    );
   }
 
   Future<void> removeEntry(String entryId) async {
@@ -124,7 +131,8 @@ class EditRoutineViewModel extends ChangeNotifier {
     _entries.removeAt(index);
     _durationDebounce.remove(entryId)?.cancel();
     notifyListeners();
-    await _persistEntries();
+    if (_routineId == null) return;
+    await _repo.removeRoutineEntry(_routineId, entryId);
   }
 
   final Map<String, Timer> _durationDebounce = {};
@@ -134,11 +142,12 @@ class EditRoutineViewModel extends ChangeNotifier {
     if (index == -1 || _entries[index].targetDuration == duration) return;
     _entries[index] = _entries[index].withTargetDuration(duration);
     notifyListeners();
+    if (_routineId == null) return;
     _durationDebounce[entryId]?.cancel();
-    _durationDebounce[entryId] = Timer(_valuesDebounceDuration, () {
-      _durationDebounce.remove(entryId);
-      _persistEntries();
-    });
+    _durationDebounce[entryId] = Timer(
+      _valuesDebounceDuration,
+      () => _saveTargetDuration(entryId),
+    );
   }
 
   Future<void> setDefaultScore(String entryId, Score? score) async {
@@ -146,7 +155,8 @@ class EditRoutineViewModel extends ChangeNotifier {
     if (index == -1 || _entries[index].defaultScoreId == score?.id) return;
     _entries[index] = _entries[index].withDefaultScore(score);
     notifyListeners();
-    await _persistEntries();
+    if (_routineId == null) return;
+    await _repo.setRoutineEntryDefaultScore(_routineId, entryId, score?.id);
   }
 
   Future<bool> create() async {
@@ -171,11 +181,6 @@ class EditRoutineViewModel extends ChangeNotifier {
     if (_routineId == null) return;
     _cancelDebounces();
     await _repo.deleteRoutine(_routineId);
-  }
-
-  Future<void> _persistEntries() async {
-    if (_routineId == null) return;
-    await _repo.setRoutineEntries(_routineId, List.of(_entries));
   }
 
   Future<void> _load() async {
@@ -212,11 +217,19 @@ class EditRoutineViewModel extends ChangeNotifier {
     );
   }
 
-  Future<void> _saveTargetDurations() async {
-    if (_durationDebounce.isEmpty) return;
-    _cancelDurationDebounces();
-    await _persistEntries();
+  Future<void> _saveTargetDuration(String entryId) async {
+    _durationDebounce.remove(entryId)?.cancel();
+    final entry = _entries.firstWhereOrNull((e) => e.id == entryId);
+    if (entry == null) return;
+    await _repo.setRoutineEntryDuration(
+      _routineId!,
+      entryId,
+      entry.targetDuration,
+    );
   }
+
+  Future<void> _saveTargetDurations() =>
+      Future.wait(_durationDebounce.keys.toList().map(_saveTargetDuration));
 
   void _cancelDurationDebounces() {
     for (final timer in _durationDebounce.values) {

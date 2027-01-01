@@ -16,6 +16,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reactive_forms/reactive_forms.dart';
 import 'package:sheetopia/data/repositories/practice/exercise_category.dart';
+import 'package:sheetopia/data/repositories/practice/exercise_score.dart';
 import 'package:sheetopia/data/repositories/practice/practice_repository.dart';
 import 'package:sheetopia/data/repositories/scores/difficulty.dart';
 import 'package:sheetopia/data/repositories/scores/score.dart';
@@ -26,16 +27,6 @@ import 'package:sheetopia/file_picker.dart';
 import 'package:sheetopia/ui/common/metadata_form_viewmodel.dart';
 import 'package:sheetopia/ui/practice/exercise_field.dart';
 import 'package:sheetopia/utils/category_sync.dart';
-
-class ExerciseScoreEntry {
-  final int id;
-  final Score score;
-
-  const ExerciseScoreEntry({required this.id, required this.score});
-
-  ExerciseScoreEntry withScore(Score score) =>
-      ExerciseScoreEntry(id: id, score: score);
-}
 
 class EditExerciseViewModel extends ChangeNotifier
     with MetadataFormViewModel<ExerciseField> {
@@ -75,12 +66,10 @@ class EditExerciseViewModel extends ChangeNotifier
 
   late final CategorySync _categorySync;
 
-  List<ExerciseScoreEntry> _scoreEntries = [];
+  List<ExerciseScore> _scoreEntries = [];
 
-  UnmodifiableListView<ExerciseScoreEntry> get scoreEntries =>
+  UnmodifiableListView<ExerciseScore> get scoreEntries =>
       UnmodifiableListView(_scoreEntries);
-
-  int _nextEntryId = 0;
 
   bool _scoresLoading = false;
 
@@ -202,9 +191,15 @@ class EditExerciseViewModel extends ChangeNotifier
   }
 
   Future<void> _linkScores(Iterable<Score> scores) async {
-    _scoreEntries.addAll(_toEntries(scores));
+    final scoreIds = [for (final score in scores) score.id];
+    final ids = _exerciseId == null
+        ? [for (final _ in scoreIds) _repo.newEntryId()]
+        : await _repo.addExerciseScores(_exerciseId, scoreIds);
+    _scoreEntries.addAll([
+      for (final (i, score) in scores.indexed)
+        ExerciseScore(id: ids[i], score: score),
+    ]);
     notifyListeners();
-    await _persistExerciseScores();
   }
 
   Future<void> importScores() async {
@@ -269,19 +264,23 @@ class EditExerciseViewModel extends ChangeNotifier
           ? ScoreStatus.uncreatedParent
           : ScoreStatus.created,
     );
-    _scoreEntries.addAll(_toEntries(scores));
-    notifyListeners();
-    await _persistExerciseScores();
+    await _linkScores(scores);
   }
 
   Future<void> moveScore(int from, int to) async {
     if (from == to) return;
-    _scoreEntries.insert(to, _scoreEntries.removeAt(from));
+    final entry = _scoreEntries.removeAt(from);
+    _scoreEntries.insert(to, entry);
     notifyListeners();
-    await _persistExerciseScores();
+    if (_exerciseId == null) return;
+    await _repo.moveExerciseScore(
+      _exerciseId,
+      entry.id,
+      after: to == 0 ? null : _scoreEntries[to - 1].id,
+    );
   }
 
-  Future<void> removeScore(int entryId) async {
+  Future<void> removeScore(String entryId) async {
     final index = _scoreEntries.indexWhere((e) => e.id == entryId);
     if (index == -1) return;
     final score = _scoreEntries.removeAt(index).score;
@@ -290,10 +289,9 @@ class EditExerciseViewModel extends ChangeNotifier
       _scoreTitleDebounce.remove(score.id)?.cancel();
     }
     notifyListeners();
-    await _persistExerciseScores();
-    if (_exerciseId == null &&
-        !stillLinked &&
-        score.type == ScoreType.exercise) {
+    if (_exerciseId != null) {
+      await _repo.removeExerciseScore(_exerciseId, entryId);
+    } else if (!stillLinked && score.type == ScoreType.exercise) {
       await _scoresRepo.deleteScore(score.id);
     }
   }
@@ -355,18 +353,6 @@ class EditExerciseViewModel extends ChangeNotifier
     await Future.wait(_scoreTitleDebounce.keys.toList().map(_saveScoreTitle));
   }
 
-  Future<void> _persistExerciseScores() async {
-    if (_exerciseId == null) return;
-    await _repo.setExerciseScores(
-      _exerciseId,
-      _scoreEntries.map((e) => e.score.id).toList(),
-    );
-  }
-
-  List<ExerciseScoreEntry> _toEntries(Iterable<Score> scores) => scores
-      .map((s) => ExerciseScoreEntry(id: _nextEntryId++, score: s))
-      .toList();
-
   Future<bool> create() async {
     if (form.invalid) {
       throw StateError("Only call create when the form is valid!");
@@ -398,7 +384,6 @@ class EditExerciseViewModel extends ChangeNotifier
   }
 
   void _reset() {
-    _nextEntryId = 0;
     resetMetadata();
     _category = null;
     _scoreEntries.clear();
@@ -452,7 +437,7 @@ class EditExerciseViewModel extends ChangeNotifier
         sourceLink: exercise.sourceLink,
         difficulty: exercise.difficulty,
       );
-      _scoreEntries = _toEntries(await _repo.getExerciseScores(_exerciseId));
+      _scoreEntries = await _repo.getExerciseScoreEntries(_exerciseId);
     }
     _loading = false;
     notifyListeners();

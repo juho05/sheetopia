@@ -156,6 +156,11 @@ void main() {
     outline: const [0.1, 0.2, 0.3, 0.4],
   );
 
+  Future<List<String>> entryIds(_App app, String setlistId) async => [
+    for (final entry in (await app.setlists.getSetlist(setlistId))!.entries)
+      entry.id,
+  ];
+
   Future<void> waitFor(Future<bool> Function() done) async {
     final deadline = DateTime.now().add(const Duration(seconds: 5));
     while (!await done()) {
@@ -232,7 +237,7 @@ void main() {
     final spare = await createExercise("Spare");
     await app.practice.updateExerciseCategory(exercise, category.id);
     await app.practice.addExerciseTags(exercise, [warmup.id]);
-    await app.practice.setExerciseScores(exercise, [owned, etude]);
+    await app.practice.addExerciseScores(exercise, [owned, etude]);
     final routine = await app.practice.createRoutine(
       name: "Morning",
       description: "",
@@ -265,9 +270,14 @@ void main() {
     await app.scores.saveAnnotations(suite, {
       4: [stroke(3)],
     });
-    await app.setlists.moveEntry(setlist.id, 2, 0);
-    await app.setlists.removeEntry(setlist.id, 1);
-    await app.practice.setExerciseScores(exercise, [etude]);
+    final entries = await entryIds(app, setlist.id);
+    await app.setlists.moveEntry(setlist.id, entries[2], after: null);
+    await app.setlists.removeEntry(setlist.id, entries[0]);
+    final [first, second] = await app.practice.getExerciseScoreEntries(
+      exercise,
+    );
+    await app.practice.moveExerciseScore(exercise, second.id, after: null);
+    await app.practice.removeExerciseScore(exercise, first.id);
     await app.practice.renameCategory(category.id, "Technique");
     await app.practice.duplicateRoutine(routine);
     await app.practice.updateRecord(
@@ -288,6 +298,67 @@ void main() {
     await app.setlists.deleteSetlist(setlist.id);
     await app.scores.deleteScore(etude);
     await expectSame();
+  });
+
+  test("changes of the same lists on two devices are combined", () async {
+    final other = await _App.start(Directory("${tempDir.path}/b"));
+    Future<void> syncBoth() async {
+      await app.sync.storedRows.capture();
+      await other.sync.storedRows.capture();
+      await other.mergeFrom(app);
+      await app.mergeFrom(other);
+      expect(await other.content(), await app.content());
+    }
+
+    final scores = [
+      for (final name in ["a", "b", "c", "d"]) await importScore(name),
+    ];
+    final setlist = (await app.setlists.createSetlist(name: "Set")).id;
+    await app.setlists.addScores(setlist, scores);
+    final exercises = [
+      for (final name in ["Scales", "Thirds", "Etude"])
+        await createExercise(name),
+    ];
+    final routine = await app.practice.createRoutine(
+      name: "Morning",
+      description: "",
+    );
+    await app.practice.addRoutineEntries(routine, exercises);
+    await syncBoth();
+
+    // both screens have loaded the lists before
+    final [a, b, c, d] = await entryIds(app, setlist);
+    final entries = (await app.practice.getRoutine(routine))!.entries;
+    await app.setlists.moveEntry(setlist, d, after: null);
+    await other.setlists.removeEntry(setlist, b);
+    await other.setlists.addScores(setlist, [scores.first]);
+    await app.practice.setRoutineEntryDuration(
+      routine,
+      entries[0].id,
+      const Duration(minutes: 5),
+    );
+    await other.practice.removeRoutineEntry(routine, entries[1].id);
+    await other.practice.moveRoutineEntry(routine, entries[2].id, after: null);
+    await syncBoth();
+
+    expect((await entryIds(app, setlist)).take(3), [d, a, c]);
+    expect(await entryIds(app, setlist), hasLength(4));
+    final merged = (await other.practice.getRoutine(routine))!.entries;
+    expect(merged.map((e) => e.id), [entries[2].id, entries[0].id]);
+    expect(merged.last.targetDuration, const Duration(minutes: 5));
+
+    // the first screen is still open and does not know about that
+    await app.setlists.moveEntry(setlist, d, after: c);
+    await app.practice.moveRoutineEntry(
+      routine,
+      entries[0].id,
+      after: entries[1].id,
+    );
+    await app.practice.moveRoutineEntry(routine, entries[1].id, after: null);
+    await syncBoth();
+    expect((await entryIds(app, setlist)).take(3), [a, c, d]);
+    expect(await entryIds(app, setlist), hasLength(4));
+    expect((await app.practice.getRoutine(routine))!.entries, hasLength(2));
   });
 
   test("local columns follow a synced score", () async {

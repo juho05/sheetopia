@@ -253,7 +253,8 @@ void main() {
     expect(nav.currentScoreId, "c");
 
     // a peer reorders the setlist while it is being played
-    await repo.moveEntry(setlistId, 2, 0);
+    final entries = (await repo.getSetlist(setlistId))!.entries;
+    await repo.moveEntry(setlistId, entries[2].id, after: null);
     await waitFor(() => nav.position == 0);
 
     expect(nav.position, 0, reason: "followed the score, not the index");

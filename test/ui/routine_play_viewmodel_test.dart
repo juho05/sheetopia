@@ -82,7 +82,7 @@ void main() {
     return [
       for (final (index, exerciseId) in exerciseIds.indexed)
         PracticeRoutineEntry(
-          id: repo.newRoutineEntryId(),
+          id: repo.newEntryId(),
           exercise: exercises[exerciseId]!,
           defaultScoreId: index < defaultScoreIds.length
               ? defaultScoreIds[index]
@@ -522,7 +522,8 @@ void main() {
     viewModel.next();
     expect(viewModel.position, 1);
 
-    await repo.setRoutineEntries(routineId, await entriesFor([scales]));
+    final removed = (await repo.getRoutine(routineId))!.entries.last;
+    await repo.removeRoutineEntry(routineId, removed.id);
     await waitFor(() => viewModel.length == 1);
 
     expect(viewModel.length, 1);

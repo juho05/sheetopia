@@ -116,7 +116,7 @@ class _SetlistDetailPageState extends State<SetlistDetailPage> {
     }
 
     return ListTile(
-      key: ValueKey("${score?.id}-$index"),
+      key: ValueKey(entry.id),
       leading: leading,
       title: Text(
         score?.title ?? "Unavailable",
@@ -150,7 +150,7 @@ class _SetlistDetailPageState extends State<SetlistDetailPage> {
           IconButton(
             icon: const Icon(Symbols.close),
             tooltip: "Remove",
-            onPressed: () => _viewModel.removeEntry(index),
+            onPressed: () => _viewModel.removeEntry(entry.id),
           ),
           ReorderableDragStartListener(
             index: index,

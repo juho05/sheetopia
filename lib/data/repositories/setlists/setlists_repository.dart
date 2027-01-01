@@ -1,5 +1,5 @@
 /*
- * Copyright 2025-2026 Julian Hofmann (+ Sheetopia contributors).
+ * Copyright 2025-2027 Julian Hofmann (+ Sheetopia contributors).
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -17,6 +17,7 @@ import 'package:sheetopia/data/repositories/scores/score.dart';
 import 'package:sheetopia/data/repositories/scores/scores_repository.dart';
 import 'package:sheetopia/data/repositories/setlists/setlist.dart';
 import 'package:sheetopia/data/services/database/database.dart';
+import 'package:sheetopia/data/services/database/ordered_lists.dart';
 import 'package:sheetopia/utils/fractional_index.dart';
 
 class SetlistsRepository {
@@ -96,12 +97,17 @@ class SetlistsRepository {
           ]);
 
     final rows = [
-      for (final row in await query.get()) row.readTable(_db.scoresTable),
+      for (final row in await query.get())
+        (
+          row.readTable(_db.setlistEntriesTable).id,
+          row.readTable(_db.scoresTable),
+        ),
     ];
-    final files = await _scoresRepo.filesOf(rows.map((score) => score.file));
+    final files = await _scoresRepo.filesOf(rows.map((row) => row.$2.file));
     final entries = [
-      for (final score in rows)
+      for (final (id, score) in rows)
         SetlistEntry(
+          id: id,
           scoreId: score.id,
           score: _entryScore(score, files[score.file]),
         ),
@@ -235,39 +241,26 @@ class SetlistsRepository {
     _updatedSetlistIds.add((changed: {setlistId}, needsUpload: true));
   }
 
-  Future<void> removeEntry(String setlistId, int index) async {
-    await _db.transaction(() async {
-      final entry = (await _orderedEntries(setlistId))[index];
-      await _db.managers.setlistEntriesTable
-          .filter((f) => f.id(entry.id))
-          .delete();
-    });
+  Future<void> removeEntry(String setlistId, String entryId) async {
+    await _db.managers.setlistEntriesTable
+        .filter((f) => f.id(entryId))
+        .delete();
     _updatedSetlistIds.add((changed: {setlistId}, needsUpload: true));
   }
 
-  Future<void> moveEntry(String setlistId, int from, int to) async {
-    await _db.transaction(() async {
-      final entries = await _orderedEntries(setlistId);
-      entries.insert(to, entries.removeAt(from));
-      final positions = keysAfter(null, entries.length);
-      for (final (i, entry) in entries.indexed) {
-        if (entry.position == positions[i]) continue;
-        await _db.managers.setlistEntriesTable
-            .filter((f) => f.id(entry.id))
-            .update((o) => o(position: Value(positions[i])));
-      }
-    });
+  Future<void> moveEntry(
+    String setlistId,
+    String entryId, {
+    required String? after,
+  }) async {
+    final entries = _db.setlistEntriesTable;
+    await _db.moveListEntry(
+      entries,
+      id: entryId,
+      after: after,
+      list: entries.setlist.equals(setlistId),
+    );
     _updatedSetlistIds.add((changed: {setlistId}, needsUpload: true));
-  }
-
-  Future<List<SetlistEntriesTableData>> _orderedEntries(String setlistId) {
-    final query = _db.select(_db.setlistEntriesTable)
-      ..where((t) => t.setlist.equals(setlistId))
-      ..orderBy([
-        (t) => OrderingTerm.asc(t.position),
-        (t) => OrderingTerm.asc(t.id),
-      ]);
-    return query.get();
   }
 
   void remoteChangedSetlists(Set<String> setlistIds) {

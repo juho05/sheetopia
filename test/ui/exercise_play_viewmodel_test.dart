@@ -194,7 +194,8 @@ void main() {
 
     final viewModel = await viewModelFor(exerciseId);
     viewModel.selectScore(1);
-    await repo.setExerciseScores(exerciseId, ["a"]);
+    final entries = await repo.getExerciseScoreEntries(exerciseId);
+    await repo.removeExerciseScore(exerciseId, entries.last.id);
     await waitFor(() => viewModel.scores.length == 1);
 
     expect(viewModel.scores.map((s) => s.id), ["a"]);
@@ -241,7 +242,8 @@ void main() {
 
     final viewModel = await viewModelFor(exerciseId);
     viewModel.selectScore(2);
-    await repo.setExerciseScores(exerciseId, ["b", "a"]);
+    final entries = await repo.getExerciseScoreEntries(exerciseId);
+    await repo.removeExerciseScore(exerciseId, entries.first.id);
     await waitFor(() => viewModel.scores.map((s) => s.id).join() == "ba");
 
     expect(viewModel.scores.map((s) => s.id), ["b", "a"]);
